@@ -1,6 +1,11 @@
 package edu.virginia.cs4720.eta.ui
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +49,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.auth.FirebaseAuth
+import edu.virginia.cs4720.eta.data.CalendarEvent
+import edu.virginia.cs4720.eta.data.GoogleCalendar
 import edu.virginia.cs4720.eta.data.Plan
 import edu.virginia.cs4720.eta.data.PlanRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +63,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-class CalendarViewModel(app: Application) : AndroidViewModel(app) {
+class CalendarViewModel(private val app: Application) : AndroidViewModel(app) {
     private val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val plans = MutableStateFlow<List<Plan>>(emptyList())
     val error = MutableStateFlow<String?>(null)
@@ -67,6 +76,18 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                     .collect { plans.value = it }
             }
         }
+    }
+
+    /** Signed in with Google (not email/password)? Then we ask for calendar access on our own. */
+    val isGoogleUser: Boolean =
+        FirebaseAuth.getInstance().currentUser?.providerData?.any { it.providerId == "google.com" } == true
+
+    fun refreshGoogle(userAsked: Boolean = false) {
+        viewModelScope.launch { GoogleCalendar.refresh(app, userAsked) }
+    }
+
+    fun finishConsent(data: Intent?) {
+        viewModelScope.launch { GoogleCalendar.finishConsent(app, data) }
     }
 }
 
@@ -95,9 +116,48 @@ private fun hourLabel(h: Int): String = when {
 fun CalendarScreen(
     onAddPlan: (String) -> Unit,
     onOpenPlan: (String) -> Unit,
+    onImport: () -> Unit,
+    onImportEvent: (CalendarEvent) -> Unit,
     vm: CalendarViewModel = viewModel(),
 ) {
     val plans by vm.plans.collectAsStateWithLifecycle()
+    val gStatus by GoogleCalendar.status.collectAsStateWithLifecycle()
+    val gAll by GoogleCalendar.events.collectAsStateWithLifecycle()
+    val gError by GoogleCalendar.error.collectAsStateWithLifecycle()
+    // Hide Google events you've already turned into plans, so they don't show twice.
+    val importedKeys = plans.map { it.importKey }.filter { it.isNotBlank() }.toSet()
+    val gEvents = gAll.filter { it.importKey !in importedKeys }
+
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) vm.finishConsent(result.data) else GoogleCalendar.declined()
+    }
+    // Set when you tap Connect, so Google's consent screen opens once the check says it's needed.
+    var connectRequested by remember { mutableStateOf(false) }
+    fun connect() {
+        val intent = GoogleCalendar.consentIntent
+        if (gStatus == GoogleCalendar.Status.NeedsConsent && intent != null) {
+            consent.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+        } else {
+            connectRequested = true
+            vm.refreshGoogle(userAsked = true)
+        }
+    }
+    LaunchedEffect(gStatus, connectRequested) {
+        val intent = GoogleCalendar.consentIntent
+        if (connectRequested && gStatus == GoogleCalendar.Status.NeedsConsent && intent != null) {
+            connectRequested = false
+            consent.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+        }
+    }
+    // Every time the Calendar opens: quietly refresh (no UI if you've already allowed access).
+    LaunchedEffect(Unit) { vm.refreshGoogle() }
+    // Signed in with Google: show the "allow calendar access" screen once, without a tap.
+    LaunchedEffect(gStatus) {
+        if (gStatus == GoogleCalendar.Status.NeedsConsent && vm.isGoogleUser && !GoogleCalendar.autoAsked) {
+            GoogleCalendar.autoAsked = true
+            connect()
+        }
+    }
     val error by vm.error.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf("week") }
     // Selected day, kept as text so rememberSaveable can store it.
@@ -106,12 +166,18 @@ fun CalendarScreen(
     val today = LocalDate.now()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Calendar", fontWeight = FontWeight.Bold) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Calendar", fontWeight = FontWeight.Bold) },
+                actions = { TextButton(onClick = onImport) { Text("Import", color = Ink, fontWeight = FontWeight.Bold) } },
+            )
+        },
         floatingActionButton = { PrimaryButton("+ Add plan", { onAddPlan(selectedIso) }) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
             error?.let { NoticeBox(it) }
             ChoiceRow(listOf("week" to "Week", "month" to "Month"), view, { view = it })
+            GoogleCalendarBar(gStatus, gAll.size, gError, onConnect = ::connect, onRefresh = vm::refreshGoogle)
 
             // Previous / next week or month, with the range in the middle.
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -135,17 +201,24 @@ fun CalendarScreen(
             }
 
             if (view == "week") {
-                WeekGrid(plans, weekStart(selected), today, onOpenPlan)
+                WeekGrid(plans, gEvents, weekStart(selected), today, onOpenPlan, onImportEvent)
             } else {
-                MonthGrid(plans, selected, today, onSelect = { selectedIso = it.toString() })
-                DayList(plans, selected, onOpenPlan)
+                MonthGrid(plans, gEvents, selected, today, onSelect = { selectedIso = it.toString() })
+                DayList(plans, gEvents, selected, onOpenPlan, onImportEvent)
             }
         }
     }
 }
 
 @Composable
-private fun WeekGrid(plans: List<Plan>, start: LocalDate, today: LocalDate, onOpenPlan: (String) -> Unit) {
+private fun WeekGrid(
+    plans: List<Plan>,
+    gEvents: List<CalendarEvent>,
+    start: LocalDate,
+    today: LocalDate,
+    onOpenPlan: (String) -> Unit,
+    onImportEvent: (CalendarEvent) -> Unit,
+) {
     val days = (0..6).map { start.plusDays(it.toLong()) }
     Column(Modifier.fillMaxSize()) {
         // Day headers
@@ -154,11 +227,11 @@ private fun WeekGrid(plans: List<Plan>, start: LocalDate, today: LocalDate, onOp
             days.forEachIndexed { i, d ->
                 val isToday = d == today
                 Column(
-                    Modifier.weight(1f).background(if (isToday) Fill else Color.White).padding(vertical = 4.dp),
+                    Modifier.weight(1f).background(if (isToday) Fill else Paper).padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(dowShort[i], fontSize = 11.sp, color = if (isToday) Color.White else Quiet)
-                    Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (isToday) Color.White else Ink)
+                    Text(dowShort[i], fontSize = 11.sp, color = if (isToday) OnFill else Quiet)
+                    Text("${d.dayOfMonth}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (isToday) OnFill else Ink)
                 }
             }
         }
@@ -175,7 +248,7 @@ private fun WeekGrid(plans: List<Plan>, start: LocalDate, today: LocalDate, onOp
                             .offset(y = HOUR_HEIGHT * h)
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(Color(0xFFDDDDDD)),
+                            .background(GridLine),
                     )
                     Text(
                         hourLabel(FIRST_HOUR + h),
@@ -183,6 +256,27 @@ private fun WeekGrid(plans: List<Plan>, start: LocalDate, today: LocalDate, onOp
                         fontSize = 10.sp,
                         color = Quiet,
                     )
+                }
+                // Google Calendar events first (outlined, grey text), so ETA plans draw on top.
+                days.forEachIndexed { i, d ->
+                    gEvents.filter { it.begin.toLocalDate() == d }.forEach { e ->
+                        val startH = e.begin.hour + e.begin.minute / 60f
+                        val endH = if (e.end.toLocalDate() == d) e.end.hour + e.end.minute / 60f else 24f
+                        val top = (startH - FIRST_HOUR).coerceIn(0f, hours.toFloat())
+                        val bottom = (endH - FIRST_HOUR).coerceIn(top + 0.4f, hours.toFloat() + 1f)
+                        Box(
+                            Modifier
+                                .offset(x = TIME_COL + colWidth * i + 1.dp, y = HOUR_HEIGHT * top + 1.dp)
+                                .width(colWidth - 2.dp)
+                                .height(HOUR_HEIGHT * (bottom - top) - 2.dp)
+                                .border(1.dp, Quiet)
+                                .background(Paper)
+                                .clickable { onImportEvent(e) }
+                                .padding(2.dp),
+                        ) {
+                            Text("G · ${e.title}", fontSize = 10.sp, color = Quiet, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
                 days.forEachIndexed { i, d ->
                     plans.filter { it.occursOn(d) }.forEach { p ->
@@ -196,7 +290,7 @@ private fun WeekGrid(plans: List<Plan>, start: LocalDate, today: LocalDate, onOp
                                 .width(colWidth - 2.dp)
                                 .height(HOUR_HEIGHT * (bottom - top) - 2.dp)
                                 .border(1.dp, Line)
-                                .background(Tint)
+                                .background(categoryColor(p.category))
                                 .clickable { onOpenPlan(p.id) }
                                 .padding(2.dp),
                         ) {
@@ -210,7 +304,7 @@ private fun WeekGrid(plans: List<Plan>, start: LocalDate, today: LocalDate, onOp
 }
 
 @Composable
-private fun MonthGrid(plans: List<Plan>, selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
+private fun MonthGrid(plans: List<Plan>, gEvents: List<CalendarEvent>, selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
     val month = YearMonth.from(selected)
     val first = month.atDay(1)
     val leading = first.dayOfWeek.value % 7   // blanks before day 1 (Sunday-first)
@@ -230,19 +324,19 @@ private fun MonthGrid(plans: List<Plan>, selected: LocalDate, today: LocalDate, 
                         Box(Modifier.weight(1f).height(44.dp))
                     } else {
                         val on = d == selected
-                        val count = plans.count { it.occursOn(d) }
+                        val count = plans.count { it.occursOn(d) } + gEvents.count { it.begin.toLocalDate() == d }
                         Column(
                             Modifier
                                 .weight(1f)
                                 .height(44.dp)
-                                .border(if (d == today) 2.dp else 1.dp, if (on || d == today) Line else Color(0xFFCCCCCC))
-                                .background(if (on) Fill else Color.White)
+                                .border(if (d == today) 2.dp else 1.dp, if (on || d == today) Line else GridLine)
+                                .background(if (on) Fill else Paper)
                                 .selectable(selected = on, onClick = { onSelect(d) }, role = Role.Button),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text("${d.dayOfMonth}", fontSize = 14.sp, color = if (on) Color.White else Ink)
-                            Text("•".repeat(count.coerceAtMost(3)), fontSize = 10.sp, color = if (on) Color.White else Ink)
+                            Text("${d.dayOfMonth}", fontSize = 14.sp, color = if (on) OnFill else Ink)
+                            Text("•".repeat(count.coerceAtMost(3)), fontSize = 10.sp, color = if (on) OnFill else Ink)
                         }
                     }
                 }
@@ -252,14 +346,21 @@ private fun MonthGrid(plans: List<Plan>, selected: LocalDate, today: LocalDate, 
 }
 
 @Composable
-private fun DayList(plans: List<Plan>, day: LocalDate, onOpenPlan: (String) -> Unit) {
+private fun DayList(
+    plans: List<Plan>,
+    gEvents: List<CalendarEvent>,
+    day: LocalDate,
+    onOpenPlan: (String) -> Unit,
+    onImportEvent: (CalendarEvent) -> Unit,
+) {
     val dayPlans = plans.filter { it.occursOn(day) }.sortedBy { it.startTime }
+    val dayEvents = gEvents.filter { it.begin.toLocalDate() == day }
     Column(
         Modifier.fillMaxWidth().padding(top = 12.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(day.format(dayTitle), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        if (dayPlans.isEmpty()) Text("No plans this day.", color = Quiet)
+        if (dayPlans.isEmpty() && dayEvents.isEmpty()) Text("No plans this day.", color = Quiet)
         dayPlans.forEach { p ->
             Row(
                 Modifier.fillMaxWidth().border(1.dp, Line).clickable { onOpenPlan(p.id) }.padding(10.dp),
@@ -271,6 +372,47 @@ private fun DayList(plans: List<Plan>, day: LocalDate, onOpenPlan: (String) -> U
                     modifier = Modifier.width(110.dp))
             }
         }
+        dayEvents.forEach { e ->
+            Row(
+                Modifier.fillMaxWidth().border(1.dp, Quiet).clickable { onImportEvent(e) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${Fmt.time(e.begin.toLocalTime())} – ${Fmt.time(e.end.toLocalTime())}", fontSize = 14.sp, color = Quiet)
+                Text("  G · ${e.title}", modifier = Modifier.weight(1f), fontSize = 14.sp, color = Quiet,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+            }
+        }
         Box(Modifier.height(80.dp))   // room above the Add button
+    }
+}
+
+/** One line under Week/Month: connect, loading, or how many Google events are showing. */
+@Composable
+private fun GoogleCalendarBar(
+    status: GoogleCalendar.Status,
+    count: Int,
+    error: String?,
+    onConnect: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            when (status) {
+                GoogleCalendar.Status.Connected -> {
+                    Text("Google Calendar · $count events (G). Tap one to make it a plan.", fontSize = 13.sp, color = Quiet,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = onRefresh) { Text("Refresh", color = Ink, fontSize = 13.sp) }
+                }
+                GoogleCalendar.Status.Loading, GoogleCalendar.Status.Off -> {
+                    Text("Checking Google Calendar…", fontSize = 13.sp, color = Quiet, modifier = Modifier.weight(1f))
+                }
+                GoogleCalendar.Status.NeedsConsent, GoogleCalendar.Status.Failed, GoogleCalendar.Status.Disconnected -> {
+                    Text("Show your Google Calendar here", fontSize = 13.sp, color = Quiet, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onConnect) { Text("Connect", color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                }
+            }
+        }
+        if (status == GoogleCalendar.Status.Failed && error != null) NoticeBox(error)
     }
 }

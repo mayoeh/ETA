@@ -67,7 +67,14 @@ import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
+import edu.virginia.cs4720.eta.data.Friend
+import edu.virginia.cs4720.eta.data.FriendRepository
+import edu.virginia.cs4720.eta.data.GoogleCalendar
+import edu.virginia.cs4720.eta.data.Share
+import edu.virginia.cs4720.eta.data.ShareRepository
+import edu.virginia.cs4720.eta.data.UserProfile
 import edu.virginia.cs4720.eta.data.LocationRepository
+import edu.virginia.cs4720.eta.data.PendingImport
 import edu.virginia.cs4720.eta.data.Plan
 import edu.virginia.cs4720.eta.data.PlanRepository
 import edu.virginia.cs4720.eta.data.RoutesApi
@@ -75,6 +82,7 @@ import edu.virginia.cs4720.eta.data.SavedRoute
 import edu.virginia.cs4720.eta.data.SavedRouteRepository
 import edu.virginia.cs4720.eta.data.SavedPlace
 import edu.virginia.cs4720.eta.data.SettingsRepository
+import edu.virginia.cs4720.eta.data.personalized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -111,7 +119,8 @@ data class PlanForm(
     val originLat: Double? = null,
     val originLng: Double? = null,
     val savedRouteId: String = "",
-    val shared: Boolean = false,
+    val invitees: List<String> = emptyList(),        // friends this plan is shared with
+    val importKey: String = "",                      // kept so a re-import doesn't duplicate an edited plan
 ) {
     val start: LocalTime get() = LocalTime.of(startHour, startMinute)
     val end: LocalTime get() = LocalTime.of(endHour, endMinute)
@@ -137,7 +146,9 @@ data class PlanForm(
         originLat = originLat ?: 0.0,
         originLng = originLng ?: 0.0,
         savedRouteId = savedRouteId,
-        shared = shared,
+        shared = invitees.isNotEmpty(),
+        invitees = invitees,
+        importKey = importKey,
     )
 
     companion object {
@@ -165,7 +176,8 @@ data class PlanForm(
                 originLat = if (p.originMode == "place") p.originLat else null,
                 originLng = if (p.originMode == "place") p.originLng else null,
                 savedRouteId = p.savedRouteId,
-                shared = p.shared,
+                invitees = p.invitees,
+                importKey = p.importKey,
             )
         }
     }
@@ -181,6 +193,8 @@ data class TripPreview(val text: String, val detail: String = "")
 
 class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app) {
     private val planId: String = saved.get<String>("planId") ?: "new"
+    /** Set when this new plan starts from a Google/phone calendar event. */
+    private val importKey: String = saved.get<String>("importKey").orEmpty()
     val isNew = planId == "new"
     private val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     private val routes = RoutesApi(app)
@@ -199,7 +213,10 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
         private set
     var savedRoutes by mutableStateOf<List<SavedRoute>>(emptyList())
         private set
-    var places by mutableStateOf<List<SavedPlace>>(emptyList())
+    /** Your friends, for the "Share with" list. */
+    var friends by mutableStateOf<List<Friend>>(emptyList())
+        private set
+    var savedPlaces by mutableStateOf<List<SavedPlace>>(emptyList())
         private set
     var preview by mutableStateOf<TripPreview?>(null)
         private set
@@ -224,6 +241,7 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
             val s = settingsRepo.settings.first()
             if (isNew) {
                 form = form.copy(travelMode = s.defaultMode, bufferMin = s.defaultBuffer.toString())
+                fillFromCalendar()
             } else {
                 try {
                     PlanRepository.get(uid, planId)?.let { form = PlanForm.from(it) }
@@ -237,13 +255,16 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
             refreshPreview()
         }
         viewModelScope.launch {
-            settingsRepo.settings.collect { places = it.places }
+            settingsRepo.settings.collect { savedPlaces = it.places }
         }
         if (uid.isNotEmpty()) {
             viewModelScope.launch {
                 SavedRouteRepository.observe(uid)
                     .catch { message = "Couldn't load saved routes: ${it.message}" }
                     .collect { savedRoutes = it }
+            }
+            viewModelScope.launch {
+                FriendRepository.observeFriends(uid).catch { }.collect { friends = it }
             }
         }
     }
@@ -280,6 +301,35 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
         }
         message = null
         update(f)
+    }
+
+    /**
+     * Starting from a calendar event: copy its name, day and times, and search its location text
+     * so you can tap the right place (or search something else). Everything stays editable.
+     */
+    private fun fillFromCalendar() {
+        if (importKey.isBlank()) return
+        val e = PendingImport.event?.takeIf { it.importKey == importKey }
+            ?: GoogleCalendar.events.value.find { it.importKey == importKey }
+            ?: return
+        val end = if (e.end.toLocalDate() == e.begin.toLocalDate()) e.end.toLocalTime() else e.begin.toLocalTime().plusHours(1)
+        form = form.copy(
+            title = e.title.take(80),
+            date = e.begin.toLocalDate().toString(),
+            startHour = e.begin.hour,
+            startMinute = e.begin.minute,
+            endHour = end.hour,
+            endMinute = end.minute,
+            repeatDays = emptySet(),
+            importKey = e.importKey,
+        )
+        if (e.location.isNotBlank()) {
+            onQuery(PlaceField.DEST, e.location)
+            message = "From your calendar. Pick the destination below (we searched \"${e.location}\"), " +
+                "then check where you're leaving from."
+        } else {
+            message = "From your calendar. The event has no location, so search for the destination."
+        }
     }
 
     // ---- Place search (Places API New), shared by Destination and Leaving from ----
@@ -406,12 +456,15 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
                     preview = TripPreview("That saved route couldn't be found.")
                     return@launch
                 }
-                val leave = f.start.minusSeconds(trip.durationSec).minusMinutes((f.bufferMin.toIntOrNull() ?: 0).toLong())
+                val mine = trip.personalized(f.travelMode, settingsRepo.settings.first())
+                val usedPace = mine.durationSec != trip.durationSec
+                val leave = f.start.minusSeconds(mine.durationSec).minusMinutes((f.bufferMin.toIntOrNull() ?: 0).toLong())
                 val from = if (f.originMode == "place" && f.originLat != null) f.originName else "your current location"
                 preview = TripPreview(
-                    text = "${Fmt.minutes(trip.durationSec)} · ${Fmt.distance(trip.distanceM.toDouble())}",
+                    text = "${Fmt.minutes(mine.durationSec)} · ${Fmt.distance(mine.distanceM.toDouble())}",
                     detail = "From $from by ${Fmt.mode(f.travelMode).lowercase()}" +
                         (if (f.savedRouteId.isNotBlank()) " (saved route)" else "") +
+                        (if (usedPace) " at your walking pace" else "") +
                         ". Leave by ${Fmt.time(leave)} to arrive ${f.bufferMin.ifBlank { "0" }} min early.",
                 )
             } catch (e: CancellationException) {
@@ -436,7 +489,20 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
         saving = true
         viewModelScope.launch {
             try {
-                PlanRepository.save(uid, f.toPlan(if (isNew) "" else planId))
+                // Only friends you still have; then save the plan and update its share to match.
+                val friendIds = friends.map { it.uid }.toSet()
+                val plan = f.copy(invitees = f.invitees.filter { it in friendIds }).toPlan(if (isNew) "" else planId)
+                val id = PlanRepository.save(uid, plan)
+                try {
+                    if (plan.invitees.isNotEmpty() || !isNew) {
+                        ShareRepository.sync(me(), Share.PLAN, id, plan.copy(id = id).toMap(), plan.invitees)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    message = "Plan saved, but sharing failed: ${e.message}"
+                    return@launch
+                }
                 done = true
             } catch (e: CancellationException) {
                 throw e
@@ -448,11 +514,23 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
         }
     }
 
+    fun toggleInvitee(friendUid: String) {
+        val now = form.invitees
+        form = form.copy(invitees = if (friendUid in now) now - friendUid else now + friendUid)
+    }
+
+    private suspend fun me(): UserProfile {
+        val user = FirebaseAuth.getInstance().currentUser
+        return runCatching { FriendRepository.myProfile(uid) }.getOrNull()
+            ?: UserProfile(uid, user?.displayName.orEmpty(), user?.email.orEmpty())
+    }
+
     fun delete() {
         if (isNew) return
         viewModelScope.launch {
             try {
                 PlanRepository.delete(uid, planId)
+                runCatching { ShareRepository.unshare(uid, Share.PLAN, planId) }   // friends stop seeing it
                 done = true
             } catch (e: CancellationException) {
                 throw e
@@ -533,7 +611,7 @@ fun EditPlanScreen(onDone: () -> Unit, onRecordRoute: () -> Unit, vm: EditPlanVi
                 }
 
                 Section("Leaving from") {
-                    val savedMatch = vm.places.firstOrNull {
+                    val savedMatch = vm.savedPlaces.firstOrNull {
                         f.originMode == "place" && f.originLat == it.lat && f.originLng == it.lng
                     }
                     val choice = when {
@@ -545,7 +623,7 @@ fun EditPlanScreen(onDone: () -> Unit, onRecordRoute: () -> Unit, vm: EditPlanVi
                         vm.update(f.copy(originMode = "current"))
                         pinTarget = "dest"
                     }
-                    vm.places.forEach { place ->
+                    vm.savedPlaces.forEach { place ->
                         OriginOption(place.label, place.address, choice == "saved:" + place.label) {
                             vm.useSavedPlace(place)
                         }
@@ -554,7 +632,7 @@ fun EditPlanScreen(onDone: () -> Unit, onRecordRoute: () -> Unit, vm: EditPlanVi
                         vm.useAnotherPlace()
                         pinTarget = "origin"
                     }
-                    if (vm.places.isEmpty()) {
+                    if (vm.savedPlaces.isEmpty()) {
                         Text("Tip: save Home, Work and other places in Settings to pick them here.", fontSize = 13.sp, color = Quiet)
                     }
                     if (choice == "other") {
@@ -691,18 +769,8 @@ fun EditPlanScreen(onDone: () -> Unit, onRecordRoute: () -> Unit, vm: EditPlanVi
                     }
                 }
 
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, Line)
-                        .toggleable(value = f.shared, onValueChange = { vm.update(f.copy(shared = it)) }, role = Role.Switch)
-                        .heightIn(min = 52.dp)
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Share with friends", modifier = Modifier.weight(1f))
-                    Switch(checked = f.shared, onCheckedChange = null)
-                }
+                FieldLabel("Share with")
+                FriendPicker(vm.friends, f.invitees.toSet(), onToggle = vm::toggleInvitee)
 
                 if (!vm.isNew) {
                     SecondaryButton("Delete plan", { dialog = "delete" }, Modifier.fillMaxWidth())
@@ -817,12 +885,12 @@ private fun RouteOption(title: String, detail: String, selected: Boolean, onClic
         Modifier
             .fillMaxWidth()
             .border(if (selected) 2.dp else 1.dp, Line)
-            .background(if (selected) Fill else Color.White)
+            .background(if (selected) Fill else Paper)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(12.dp),
     ) {
-        Text(title, fontWeight = FontWeight.Bold, color = if (selected) Color.White else Ink)
-        Text(detail, fontSize = 13.sp, color = if (selected) Color.White else Quiet)
+        Text(title, fontWeight = FontWeight.Bold, color = if (selected) OnFill else Ink)
+        Text(detail, fontSize = 13.sp, color = if (selected) OnFill else Quiet)
     }
 }
 
@@ -833,12 +901,12 @@ private fun OriginOption(title: String, detail: String, selected: Boolean, onCli
         Modifier
             .fillMaxWidth()
             .border(if (selected) 2.dp else 1.dp, Line)
-            .background(if (selected) Fill else Color.White)
+            .background(if (selected) Fill else Paper)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text(title, fontWeight = FontWeight.Bold, color = if (selected) Color.White else Ink)
-        Text(detail, fontSize = 13.sp, color = if (selected) Color.White else Quiet)
+        Text(title, fontWeight = FontWeight.Bold, color = if (selected) OnFill else Ink)
+        Text(detail, fontSize = 13.sp, color = if (selected) OnFill else Quiet)
     }
 }
 

@@ -74,6 +74,11 @@ dependencies {
     implementation(libs.play.services.maps)
     implementation(libs.maps.compose)
     implementation(libs.places)
+    // Google sign-in (Credential Manager)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    implementation(libs.play.services.auth)   // Authorization API for Google Calendar
     implementation(libs.compose.material.icons.core)   // bottom bar icons
     // Places pulls in vectordrawable 1.0.0, whose two modules share a namespace (AGP 9 rejects that).
     implementation("androidx.vectordrawable:vectordrawable:1.2.0")

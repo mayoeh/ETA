@@ -1,5 +1,12 @@
 package edu.virginia.cs4720.eta.ui
 
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Job
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import android.Manifest
 import android.app.Application
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +57,7 @@ import edu.virginia.cs4720.eta.data.RoutesApi
 import edu.virginia.cs4720.eta.data.Settings
 import edu.virginia.cs4720.eta.data.SettingsRepository
 import edu.virginia.cs4720.eta.data.resolveTrip
+import edu.virginia.cs4720.eta.data.personalized
 import edu.virginia.cs4720.eta.data.SavedRoute
 import edu.virginia.cs4720.eta.data.SavedRouteRepository
 import kotlinx.coroutines.CancellationException
@@ -109,7 +117,8 @@ class TodayViewModel(app: Application, private val saved: SavedStateHandle) : An
             .firstOrNull { it.localTime().isAfter(n.toLocalTime()) }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private var locationStarted = false
+    /** Running location updates; cancelled whenever ETA leaves the screen (see stopLocation). */
+    private var locationJob: Job? = null
 
     init {
         // Clock for the countdown.
@@ -149,13 +158,18 @@ class TodayViewModel(app: Application, private val saved: SavedStateHandle) : An
     }
 
     fun startLocation() {
-        if (locationStarted) return
-        locationStarted = true
-        viewModelScope.launch {
+        if (locationJob?.isActive == true) return
+        locationJob = viewModelScope.launch {
             locations.updates()
                 .catch { error.value = it.message }
                 .collect { location.value = it }
         }
+    }
+
+    /** Stops location updates. Called when the app leaves the screen, so ETA never tracks you in the background. */
+    fun stopLocation() {
+        locationJob?.cancel()
+        locationJob = null
     }
 
     fun refreshRoute() {
@@ -168,7 +182,7 @@ class TodayViewModel(app: Application, private val saved: SavedStateHandle) : An
         route.value = RouteState.Loading(p.id)
         route.value = try {
             val trip = resolveTrip(uid, p, location.value, routes)
-            if (trip == null) RouteState.Idle else RouteState.Ready(p.id, trip)
+            if (trip == null) RouteState.Idle else RouteState.Ready(p.id, trip.personalized(p.travelMode, settings.value))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -197,6 +211,11 @@ fun TodayScreen(
     vm: TodayViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    // Location runs only while ETA is on screen: stop when you leave, resume when you come back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stopLocation() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (LocationRepository.hasPermission(context)) vm.startLocation()
+    }
     val date by vm.selectedDate.collectAsStateWithLifecycle()
     val plans by vm.dayPlans.collectAsStateWithLifecycle()
     val next by vm.nextPlan.collectAsStateWithLifecycle()
@@ -223,8 +242,10 @@ fun TodayScreen(
     val askPermission = {
         permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
+    // Location is asked on "Before you start" (with an explanation), not with a surprise dialog here.
+    // If it's off, the Next up card says why and offers "Allow location".
     LaunchedEffect(Unit) {
-        if (LocationRepository.hasPermission(context)) vm.startLocation() else askPermission()
+        if (LocationRepository.hasPermission(context)) vm.startLocation() else permissionDenied = true
     }
 
     val isToday = date == now.toLocalDate()
@@ -273,7 +294,7 @@ fun TodayScreen(
 
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Schedule", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                    Text("Schedule", fontFamily = Alata, fontSize = 20.sp, modifier = Modifier.weight(1f))
                     Text("${plans.size} plans", color = Quiet, fontSize = 14.sp)
                 }
             }
@@ -325,20 +346,20 @@ private fun NextUpCard(
     onGrant: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().border(2.dp, Line).padding(16.dp),
+        Modifier.fillMaxWidth().border(1.dp, Line).background(Mustard).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("NEXT UP", fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
             if (plan != null) {
-                Box(Modifier.border(1.dp, Line).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Box(Modifier.border(1.dp, Line).background(Paper).padding(horizontal = 8.dp, vertical = 2.dp)) {
                     Text(Fmt.mode(plan.travelMode), fontSize = 13.sp)
                 }
             }
         }
 
         if (plan == null) {
-            Text("Nothing else today.", fontSize = 18.sp)
+            Text("Nothing else today.", fontSize = 20.sp, fontFamily = Alata)
             return@Column
         }
 
@@ -353,10 +374,10 @@ private fun NextUpCard(
                 val secs = Duration.between(now, leaveAt(plan, now.toLocalDate(), ready.result.durationSec)).seconds
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (secs > 0) {
-                        Text(Fmt.minutes(secs), fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                        Text("until you should leave", color = Quiet, modifier = Modifier.padding(bottom = 6.dp))
+                        Text(Fmt.minutes(secs), fontSize = 44.sp, fontFamily = Alata)
+                        Text("until you should leave", color = Ink, modifier = Modifier.padding(bottom = 6.dp))
                     } else {
-                        Text("Leave now", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                        Text("Leave now", fontSize = 44.sp, fontFamily = Alata)
                     }
                 }
             }
@@ -368,7 +389,7 @@ private fun NextUpCard(
         }
 
         Column {
-            Text(plan.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(plan.title, fontSize = 20.sp, fontFamily = Alata)
             val trip = ready?.let {
                 " · ${Fmt.distance(it.result.distanceM.toDouble())} · ${Fmt.minutes(it.result.durationSec)}"
             } ?: ""
@@ -402,15 +423,16 @@ private fun PlanRow(plan: Plan, isNext: Boolean, done: Boolean, leaveLabel: Stri
             Text(Fmt.time(plan.localTime()), fontSize = 14.sp, fontWeight = if (isNext) FontWeight.Bold else FontWeight.Normal)
             Text(Fmt.time(plan.localEndTime()), fontSize = 12.sp, color = Quiet)
         }
-        Column(
-            Modifier.weight(1f).border(if (isNext) 2.dp else 1.dp, Line).padding(12.dp),
-        ) {
+        Row(Modifier.weight(1f).border(if (isNext) 2.dp else 1.dp, Line).background(Paper).height(IntrinsicSize.Min)) {
+            Box(Modifier.width(8.dp).fillMaxHeight().background(categoryColor(plan.category)))   // category color
+            Column(Modifier.weight(1f).padding(12.dp)) {
             Row {
                 Text(plan.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (leaveLabel != null) Text(leaveLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 else if (done) Text("Past", fontSize = 13.sp, color = Quiet)
             }
             Text("${plan.category} · ${plan.destName} · ${Fmt.mode(plan.travelMode)}", fontSize = 13.sp, color = Quiet)
+            }
         }
     }
 }

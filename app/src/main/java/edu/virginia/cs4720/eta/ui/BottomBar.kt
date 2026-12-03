@@ -39,11 +39,10 @@ private val tabs = listOf(
     Tab("settings", "Settings", Icons.Filled.Settings),
 )
 
-/** Grayscale bottom bar; the selected tab is filled dark grey, Today sits in the middle. */
+/** The black band from the title slide; the current tab is a mustard tile. Today sits in the middle. */
 @Composable
 fun EtaBottomBar(current: String, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+    Column(Modifier.fillMaxWidth().background(Fill).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(64.dp)) {
             tabs.forEach { tab ->
                 val selected = tab.route == current
@@ -52,7 +51,7 @@ fun EtaBottomBar(current: String, onSelect: (String) -> Unit) {
                     Modifier
                         .weight(1f)
                         .height(64.dp)
-                        .background(if (selected) Fill else Color.White)
+                        .background(if (selected) Mustard else Fill)
                         .selectable(selected = selected, onClick = { onSelect(tab.route) }, role = Role.Tab),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -60,13 +59,13 @@ fun EtaBottomBar(current: String, onSelect: (String) -> Unit) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = null,   // the label below names it
-                        tint = if (selected) Color.White else Ink,
+                        tint = if (selected) Ink else OnFill,
                         modifier = Modifier.size(if (isCenter) 30.dp else 24.dp),
                     )
                     Text(
                         tab.label,
                         fontSize = 12.sp,
-                        color = if (selected) Color.White else Ink,
+                        color = if (selected) Ink else OnFill,
                         fontWeight = if (selected || isCenter) FontWeight.Bold else FontWeight.Normal,
                     )
                 }

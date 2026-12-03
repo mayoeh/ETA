@@ -1,5 +1,11 @@
 package edu.virginia.cs4720.eta
 
+import android.net.Uri
+import edu.virginia.cs4720.eta.ui.SetupScreen
+import edu.virginia.cs4720.eta.data.SettingsRepository
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,11 +26,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.google.android.libraries.places.api.Places
 import com.google.firebase.auth.FirebaseAuth
+import edu.virginia.cs4720.eta.data.CalendarEvent
+import edu.virginia.cs4720.eta.data.PendingImport
 import edu.virginia.cs4720.eta.ui.CalendarScreen
 import edu.virginia.cs4720.eta.ui.EditPlanScreen
 import edu.virginia.cs4720.eta.ui.EtaBottomBar
 import edu.virginia.cs4720.eta.ui.EtaTheme
 import edu.virginia.cs4720.eta.ui.FriendsScreen
+import edu.virginia.cs4720.eta.ui.ImportCalendarScreen
 import edu.virginia.cs4720.eta.ui.LoginScreen
 import edu.virginia.cs4720.eta.ui.RecordRouteScreen
 import edu.virginia.cs4720.eta.ui.RouteScreen
@@ -79,9 +88,19 @@ fun EtaNavHost() {
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable("login") {
+                val scope = rememberCoroutineScope()
+                val context = LocalContext.current
                 LoginScreen(onSignedIn = {
-                    nav.navigate("today") { popUpTo("login") { inclusive = true } }
+                    // First sign-in for this account on this phone → "Before you start"; after that, straight to Today.
+                    scope.launch {
+                        val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+                        val done = uid.isNotEmpty() && SettingsRepository(context).isSetupDone(uid)
+                        nav.navigate(if (done) "today" else "setup") { popUpTo("login") { inclusive = true } }
+                    }
                 })
+            }
+            composable("setup") {
+                SetupScreen(onDone = { nav.navigate("today") { popUpTo("setup") { inclusive = true } } })
             }
             composable("today") {
                 TodayScreen(
@@ -95,6 +114,14 @@ fun EtaNavHost() {
                 CalendarScreen(
                     onAddPlan = { date -> nav.navigate("edit/new?date=$date") },
                     onOpenPlan = { id -> nav.navigate("edit/$id") },
+                    onImport = { nav.navigate("import") },
+                    onImportEvent = { e -> openFromCalendar(nav, e) },
+                )
+            }
+            composable("import") {
+                ImportCalendarScreen(
+                    onDone = { nav.popBackStack() },
+                    onPick = { e -> openFromCalendar(nav, e) },
                 )
             }
             composable("routes") {
@@ -111,10 +138,11 @@ fun EtaNavHost() {
                 )
             }
             composable(
-                route = "edit/{planId}?date={date}",
+                route = "edit/{planId}?date={date}&importKey={importKey}",
                 arguments = listOf(
                     navArgument("planId") { type = NavType.StringType },
                     navArgument("date") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("importKey") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) {
                 EditPlanScreen(onDone = { nav.popBackStack() }, onRecordRoute = { nav.navigate("record") })
@@ -134,4 +162,10 @@ fun EtaNavHost() {
             }
         }
     }
+}
+
+/** A calendar event becomes a new plan: open New plan filled in from it, to finish the details. */
+private fun openFromCalendar(nav: NavHostController, e: CalendarEvent) {
+    PendingImport.event = e
+    nav.navigate("edit/new?date=${e.begin.toLocalDate()}&importKey=${Uri.encode(e.importKey)}")
 }

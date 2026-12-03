@@ -59,4 +59,10 @@ object UserRepository {
         )
         FirebaseFirestore.getInstance().collection("users").document(uid).set(profile).await()
     }
+
+    /** For Google sign-in: makes the profile the first time, leaves an existing one alone. */
+    suspend fun ensureProfile(uid: String, displayName: String, email: String) {
+        val doc = FirebaseFirestore.getInstance().collection("users").document(uid).get().await()
+        if (!doc.exists()) createProfile(uid, displayName.ifBlank { email.substringBefore("@") }.take(50), email)
+    }
 }

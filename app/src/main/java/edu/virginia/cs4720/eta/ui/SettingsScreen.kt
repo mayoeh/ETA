@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.auth.FirebaseAuth
+import edu.virginia.cs4720.eta.data.GoogleCalendar
 import edu.virginia.cs4720.eta.data.FoundPlace
 import edu.virginia.cs4720.eta.data.LocationRepository
 import edu.virginia.cs4720.eta.data.PlaceFinder
@@ -75,7 +76,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setMode(mode: String) { viewModelScope.launch { repo.setDefaultMode(mode) } }
     fun setBuffer(min: Int) { viewModelScope.launch { repo.setDefaultBuffer(min.coerceIn(0, 60)) } }
     fun setSimulate(on: Boolean) { viewModelScope.launch { repo.setSimulateGps(on) } }
-    fun signOut() = FirebaseAuth.getInstance().signOut()
+    fun setUsePace(on: Boolean) { viewModelScope.launch { repo.setUsePace(on) } }
+    fun resetPace() { viewModelScope.launch { repo.resetPace() } }
+    fun signOut() {
+        GoogleCalendar.clear()
+        FirebaseAuth.getInstance().signOut()
+    }
 
     fun onQuery(q: String) {
         query = q
@@ -176,6 +182,34 @@ fun SettingsScreen(onSignedOut: () -> Unit, vm: SettingsViewModel = viewModel())
                 }
             }
 
+            // ---- Walking pace (step count) ----
+            Text("Walking pace", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Column(Modifier.fillMaxWidth().border(1.dp, Line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (s.walksLearned == 0) {
+                    Text("Not learned yet", fontWeight = FontWeight.Bold)
+                    Text("Record a walk on the Routes tab. ETA counts your steps and times the walk, then uses your own pace for walking ETAs.", fontSize = 13.sp, color = Quiet)
+                } else {
+                    Text("Your pace: ${Fmt.pace(s.walkPaceMps)}", fontWeight = FontWeight.Bold)
+                    val stride = if (s.strideM > 0) " · stride ${String.format(java.util.Locale.US, "%.2f", s.strideM * 3.28084)} ft" else ""
+                    Text("Learned from ${s.walksLearned} recorded walk${if (s.walksLearned == 1) "" else "s"}$stride", fontSize = 13.sp, color = Quiet)
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Line)
+                    .toggleable(value = s.usePace, onValueChange = vm::setUsePace, role = Role.Switch)
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Use my pace for walking ETAs", modifier = Modifier.weight(1f))
+                Switch(checked = s.usePace, onCheckedChange = null)
+            }
+            if (s.walksLearned > 0) {
+                SecondaryButton("Reset walking pace", vm::resetPace, Modifier.fillMaxWidth())
+            }
+
             // ---- Saved places ----
             Text("Saved places", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Places you often leave from. They show up under \"Leaving from\" when you make a plan.", fontSize = 13.sp, color = Quiet)
@@ -231,6 +265,9 @@ fun SettingsScreen(onSignedOut: () -> Unit, vm: SettingsViewModel = viewModel())
                 vm.message?.let { NoticeBox(it) }
                 PrimaryButton("Save place", vm::savePlace, Modifier.fillMaxWidth())
             }
+
+            // ---- Privacy & permissions ----
+            PrivacySection()
 
             Text("Demo", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Row(

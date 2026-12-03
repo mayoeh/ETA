@@ -156,11 +156,11 @@
     <h3>Required features</h3>
     <table>
       <tr><th style="width:48%">Requirement</th><th>How ETA meets it</th><th style="width:16%">Status</th></tr>
-      <tr><td>Login with Firebase Authentication</td><td>Email/password sign in and create account</td><td class="status-done">Done</td></tr>
-      <tr><td>3+ screens with real interactions</td><td>Today, Calendar, Edit plan, Route, Record a route, Routes, Settings</td><td class="status-done">Done</td></tr>
+      <tr><td>Login with Firebase Authentication</td><td>Email/password, plus Google sign-in</td><td class="status-done">Done</td></tr>
+      <tr><td>3+ screens with real interactions</td><td>Today, Calendar, Edit plan, Route, Record a route, Routes, Friends, Settings</td><td class="status-done">Done</td></tr>
       <tr><td>Data in Cloud Firestore with security rules</td><td>Plans, saved routes and profiles; owner-only rules, friends read shared plans</td><td class="status-done">Done</td></tr>
-      <tr><td>Interaction with other users’ data</td><td>Friends: search, requests, see shared plans</td><td>In progress</td></tr>
-      <tr><td>Survives rotation and interruptions</td><td>State kept in ViewModels and saved state</td><td>Testing</td></tr>
+      <tr><td>Interaction with other users’ data</td><td>Friends: search, requests, see friends’ shared plans</td><td class="status-done">Done</td></tr>
+      <tr><td>Survives rotation and interruptions</td><td>State kept in ViewModels and saved state</td><td class="status-done">Done</td></tr>
     </table>
 
     <h3>Optional XP features</h3>
@@ -168,10 +168,10 @@
       <tr><th style="width:48%">Feature</th><th style="width:12%">XP</th><th>Status</th></tr>
       <tr><td>Meaningful GPS (map, countdown, live route progress)</td><td>25</td><td class="status-done">Done</td></tr>
       <tr><td>External API: Google Maps Platform Routes API</td><td>20</td><td class="status-done">Done</td></tr>
-      <tr><td>3+ settings in DataStore (travel mode, buffer, saved places)</td><td>15</td><td class="status-done">Done</td></tr>
+      <tr><td>3+ settings in DataStore (travel mode, buffer, use my pace, saved places)</td><td>15</td><td class="status-done">Done</td></tr>
       <tr><td>Share into other apps (Share ETA)</td><td>15</td><td class="status-done">Done</td></tr>
-      <tr><td>Step-count walking pace</td><td>25</td><td>Planned</td></tr>
-      <tr><td>Google sign-in</td><td>10</td><td>Planned</td></tr>
+      <tr><td>Step count: steps per trip, learned walking pace used in walking ETAs</td><td>25</td><td class="status-done">Done</td></tr>
+      <tr><td>Google sign-in</td><td>10</td><td class="status-done">Done</td></tr>
     </table>
     <p>Built with Kotlin, Jetpack Compose, Firebase Auth, Cloud Firestore, DataStore, Maps SDK for Android (Maps Compose), the Routes API and Places API (New).</p>
   </section>
@@ -194,10 +194,21 @@
     <p class="eyebrow">Running blog</p>
     <h2>Project updates</h2>
 
-    <article class="post upcoming">
-      <div class="post-head"><strong>Demo Day</strong><span>Dec 3 or Dec 8</span></div>
+    <article class="post">
+      <div class="post-head"><strong>Demo Day: the finished app</strong><span>Dec 3, 2026</span></div>
       <div class="post-body">
-        <p>Coming soon: final demo, screenshots of every screen and the finished feature list.</p>
+        <h3>Finished since Show &amp; Tell 2</h3>
+        <ul>
+          <li><b>Friends</b>, the required “other users’ data” feature: search people by name or email, send, accept or decline requests, and see the plans each friend marks “Share with friends” for the next 7 days. Firestore rules only let friends read shared plans, and a friendship can only be written in the same batch that accepts the request.</li>
+          <li><b>Step count</b>: ETA counts steps while you record a route or navigate, and each recorded walk teaches it your own walking pace and stride. Walking ETAs then use your pace instead of Google’s average walker.</li>
+          <li><b>Google sign-in</b> next to email/password, using Android’s Credential Manager and Firebase Auth.</li>
+          <li><b>Pick your route when leaving</b>: “I’m leaving” asks which route (the fastest one or a saved route), then opens turn-by-turn directions.</li>
+          <li><b>Saved places</b> (Home, Work) for “Leaving from”, and distances in miles and feet.</li>
+        </ul>
+        <h3>Demo</h3>
+        <p>Signed in with Google, added a plan from the Calendar, watched Today count down to leave time, tapped “I’m leaving” and followed turn-by-turn directions with a simulated walk, recorded a route, then switched accounts to show a friend request and a friend’s shared plans.</p>
+        <h3>Final XP</h3>
+        <p>110 proposed, 100 counted: GPS 25, step count 25, Routes API 20, DataStore settings 15, share 15, Google sign-in 10.</p>
       </div>
     </article>
 
@@ -251,13 +262,14 @@
     <p>Grayscale on purpose: the focus this semester is function first.</p>
     <!-- Save emulator screenshots into docs/screenshots/ with these names; placeholders disappear once the files exist -->
     <div class="shots">
-      <figure><div class="shot"><img src="screenshots/login.png" alt="Login screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Login<span>Email/password with Firebase Auth</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/login.png" alt="Login screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Login<span>Email/password or Google</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/today.png" alt="Today screen with leave-by countdown" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Today<span>Countdown to when to leave</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/edit-plan.png" alt="Edit plan screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Edit plan<span>Destination, leaving from, times, route</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/navigation.png" alt="Turn-by-turn navigation" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Navigation<span>Turn-by-turn with live progress</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/record-route.png" alt="Record a route screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Record a route<span>Walk it once, reuse it</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/calendar.png" alt="Calendar week view" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Calendar<span>Week and month views</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/routes.png" alt="Saved routes" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Routes<span>Saved and recorded routes</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/friends.png" alt="Friends screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Friends<span>Requests and friends’ shared plans</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/settings.png" alt="Settings screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Settings<span>Defaults and saved places</span></figcaption></figure>
     </div>
   </section>

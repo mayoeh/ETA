@@ -10,19 +10,19 @@ service cloud.firestore {
       return getAfter(/databases/$(db)/documents/friendRequests/$(a + '_' + b)).data.status == 'accepted';
     }
 
-    // Public profile: any signed-in user can read (needed for friend search); only you can write yours.
+    // Profiles: you can open one profile, and searches may return at most one result
+    // (find-by-exact-email), so nobody can list everyone's emails. Only you can write yours.
     match /users/{uid} {
-      allow read: if signedIn();
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit <= 1;
       allow create, update: if isMe(uid)
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 50;
 
-      // Plans: you can do anything with yours; friends can read the ones you mark shared.
+      // Plans are private. Friends see shared plans through /shares, never by reading these.
       match /plans/{planId} {
-        allow read: if isMe(uid)
-          || (signedIn() && resource.data.shared == true && isFriendOf(uid))
-          || (signedIn() && request.auth.uid in resource.data.invitees);
+        allow read: if isMe(uid);
         allow create, update: if isMe(uid)
           && request.resource.data.category in ['Class', 'Work', 'Errand', 'Social']
           && request.resource.data.travelMode in ['walk', 'bike', 'bus']
@@ -41,14 +41,29 @@ service cloud.firestore {
       }
     }
 
-    // "Upcoming with friends": collection-group query on plans you're invited to.
-    match /{path=**}/plans/{planId} {
-      allow read: if signedIn() && request.auth.uid in resource.data.invitees;
+    // A copy of one plan or route, shared with chosen friends. Doc id is ownerUid_type_itemId.
+    // Read: the owner, or someone it's shared with. Write: only the owner, and the app's friend picker
+    // only offers your friends.
+    match /shares/{shareId} {
+      // (The id check lets the owner look up a share that doesn't exist yet.)
+      allow read: if signedIn()
+        && (shareId.matches(request.auth.uid + '_.*')
+          || resource.data.ownerUid == request.auth.uid
+          || request.auth.uid in resource.data.toUids);
+      allow create, update: if signedIn()
+        && shareId.matches(request.auth.uid + '_.*')
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.type in ['plan', 'route']
+        && request.resource.data.toUids is list
+        && request.resource.data.toUids.size() >= 1
+        && request.resource.data.toUids.size() <= 50;
+      allow delete: if signedIn() && shareId.matches(request.auth.uid + '_.*');
     }
 
     match /friendRequests/{reqId} {
+      // Written as two checks so "requests sent to me" / "sent by me" queries pass the rules.
       allow read: if signedIn()
-        && request.auth.uid in [resource.data.fromUid, resource.data.toUid];
+        && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
       allow create: if isMe(request.resource.data.fromUid)
         && reqId == request.resource.data.fromUid + '_' + request.resource.data.toUid
         && request.resource.data.fromUid != request.resource.data.toUid

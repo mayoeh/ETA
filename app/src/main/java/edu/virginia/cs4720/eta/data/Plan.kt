@@ -38,6 +38,7 @@ data class Plan(
     val alertOn: Boolean = true,
     val shared: Boolean = false,
     val invitees: List<String> = emptyList(),
+    val importKey: String = "",                // set when imported from the phone's calendar
 ) {
     val dest: LatLng get() = LatLng(destLat, destLng)
     val origin: LatLng get() = LatLng(originLat, originLng)
@@ -84,6 +85,7 @@ data class Plan(
         "alertOn" to alertOn,
         "shared" to shared,
         "invitees" to invitees,
+        "importKey" to importKey,
         "updatedAt" to FieldValue.serverTimestamp(),
     )
 
@@ -125,6 +127,7 @@ data class Plan(
                 alertOn = m["alertOn"] as? Boolean ?: true,
                 shared = m["shared"] as? Boolean ?: false,
                 invitees = strings(m, "invitees"),
+                importKey = str(m, "importKey"),
             )
         }
     }

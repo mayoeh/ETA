@@ -19,6 +19,7 @@ data class SavedRoute(
     val startName: String = "",
     val endName: String = "",
     val source: String = "routes",  // routes (from the Routes API) | recorded (walked with GPS)
+    val steps: Long = 0,            // steps counted while recording (0 if none)
 ) {
     val path: List<LatLng> get() = Geo.decodePolyline(polyline)
 
@@ -33,6 +34,7 @@ data class SavedRoute(
         "startName" to startName,
         "endName" to endName,
         "source" to source,
+        "steps" to steps,
         "createdAt" to FieldValue.serverTimestamp(),
     )
 
@@ -47,6 +49,7 @@ data class SavedRoute(
             startName = m["startName"] as? String ?: "",
             endName = m["endName"] as? String ?: "",
             source = m["source"] as? String ?: "routes",
+            steps = (m["steps"] as? Number)?.toLong() ?: 0L,
         )
     }
 }

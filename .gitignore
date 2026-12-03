@@ -41,3 +41,14 @@ keystore.properties
 *.log
 *.hprof
 _src_snapshot.tar
+_snap.tar
+_eta_update.tar
+_eta_cal.tar
+_eta_gcal.tar
+_eta_login.tar
+_eta_cal2.tar
+_eta_style.tar
+_eta_share.tar
+_eta_setup.tar
+_eta_privacy.tar
+_eta_bgloc.tar

@@ -69,7 +69,7 @@ fun RoutePickerDialog(
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Ink) } },
         shape = RectangleShape,
-        containerColor = Color.White,
+        containerColor = Cream,
     )
 }
 
@@ -79,11 +79,11 @@ private fun PickRow(title: String, detail: String, selected: Boolean, onClick: (
         Modifier
             .fillMaxWidth()
             .border(if (selected) 2.dp else 1.dp, Line)
-            .background(if (selected) Fill else Color.White)
+            .background(if (selected) Fill else Paper)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(12.dp),
     ) {
-        Text(title, fontWeight = FontWeight.Bold, color = if (selected) Color.White else Ink)
-        Text(detail, fontSize = 13.sp, color = if (selected) Color.White else Quiet)
+        Text(title, fontWeight = FontWeight.Bold, color = if (selected) OnFill else Ink)
+        Text(detail, fontSize = 13.sp, color = if (selected) OnFill else Quiet)
     }
 }

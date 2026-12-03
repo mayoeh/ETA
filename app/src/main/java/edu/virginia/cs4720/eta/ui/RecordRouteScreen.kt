@@ -1,5 +1,10 @@
 package edu.virginia.cs4720.eta.ui
 
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import android.os.Build
 import android.Manifest
 import android.app.Application
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +55,7 @@ import edu.virginia.cs4720.eta.data.SavedRoute
 import edu.virginia.cs4720.eta.data.SavedRouteRepository
 import edu.virginia.cs4720.eta.data.Settings
 import edu.virginia.cs4720.eta.data.SettingsRepository
+import edu.virginia.cs4720.eta.data.StepCounter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,9 +70,14 @@ import java.util.Locale
 class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
     private val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     private val locations = LocationRepository(app)
+    private val settingsRepo = SettingsRepository(app)
+    private val stepCounter = StepCounter(app)
 
     val settings: StateFlow<Settings> =
-        SettingsRepository(app).settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+        settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+    val hasStepSensor: Boolean = stepCounter.available
+    val steps = MutableStateFlow(0L)
+    val stepsSimulated = MutableStateFlow(false)
     val phase = MutableStateFlow(PHASE_IDLE)
     val points = MutableStateFlow<List<LatLng>>(emptyList())
     val position = MutableStateFlow<LatLng?>(null)
@@ -75,7 +86,10 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
     val message = MutableStateFlow<String?>(null)
     val saved = MutableStateFlow(false)
 
-    private var locationStarted = false
+    /** Running location updates; cancelled whenever ETA leaves the screen (see stopLocation). */
+    private var locationJob: Job? = null
+    private var stepsStarted = false
+    private var lastTotal: Long? = null
 
     init {
         // Recording clock: only counts while recording, not while paused.
@@ -88,15 +102,33 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startLocation() {
-        if (locationStarted) return
-        locationStarted = true
-        viewModelScope.launch {
+        if (locationJob?.isActive == true) return
+        locationJob = viewModelScope.launch {
             locations.updates(intervalMs = 2_000)
                 .catch { message.value = it.message }
                 .collect { ll ->
                     position.value = ll
                     if (phase.value == PHASE_RECORDING) addPoint(ll)
                 }
+        }
+    }
+
+    /** Stops location updates. Called when the app leaves the screen, so ETA never tracks you in the background. */
+    fun stopLocation() {
+        locationJob?.cancel()
+        locationJob = null
+    }
+
+    /** Step sensor: counts the change in the phone's step total, only while recording. */
+    fun startSteps() {
+        if (stepsStarted || !stepCounter.available) return
+        stepsStarted = true
+        viewModelScope.launch {
+            stepCounter.totals().collect { total ->
+                val last = lastTotal
+                if (last != null && phase.value == PHASE_RECORDING && total >= last) steps.value += total - last
+                lastTotal = total
+            }
         }
     }
 
@@ -111,6 +143,12 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
         if (d >= MIN_STEP_M) {
             distanceM.value += d
             points.value = points.value + ll
+            // No step sensor (emulator) + demo mode on: estimate steps from distance, clearly labeled.
+            if (!stepCounter.available && settings.value.simulateGps) {
+                val stride = settings.value.strideM.takeIf { it > 0 } ?: StepCounter.DEFAULT_STRIDE_M
+                steps.value = (distanceM.value / stride).toLong()
+                stepsSimulated.value = true
+            }
         }
     }
 
@@ -118,6 +156,8 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
         points.value = emptyList()
         distanceM.value = 0.0
         elapsedSec.value = 0
+        steps.value = 0
+        stepsSimulated.value = false
         message.value = null
         phase.value = PHASE_RECORDING
         position.value?.let { addPoint(it) }
@@ -135,6 +175,7 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
         points.value = emptyList()
         distanceM.value = 0.0
         elapsedSec.value = 0
+        steps.value = 0
         phase.value = PHASE_IDLE
     }
 
@@ -155,8 +196,13 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
                         durationSec = elapsedSec.value,
                         polyline = Geo.encodePolyline(path),
                         source = "recorded",
+                        steps = if (stepsSimulated.value) 0 else steps.value,
                     ),
                 )
+                // A real walk teaches ETA your pace (and stride, from the step count).
+                if (mode == "walk") {
+                    settingsRepo.learnWalk(distanceM.value, elapsedSec.value, if (stepsSimulated.value) 0 else steps.value)
+                }
                 saved.value = true
             } catch (e: CancellationException) {
                 throw e
@@ -179,6 +225,11 @@ class RecordRouteViewModel(app: Application) : AndroidViewModel(app) {
 @Composable
 fun RecordRouteScreen(onDone: () -> Unit, vm: RecordRouteViewModel = viewModel()) {
     val context = LocalContext.current
+    // Location runs only while ETA is on screen: stop when you leave, resume when you come back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stopLocation() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (LocationRepository.hasPermission(context)) vm.startLocation()
+    }
     val phase by vm.phase.collectAsStateWithLifecycle()
     val points by vm.points.collectAsStateWithLifecycle()
     val here by vm.position.collectAsStateWithLifecycle()
@@ -187,6 +238,8 @@ fun RecordRouteScreen(onDone: () -> Unit, vm: RecordRouteViewModel = viewModel()
     val message by vm.message.collectAsStateWithLifecycle()
     val saved by vm.saved.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val steps by vm.steps.collectAsStateWithLifecycle()
+    val stepsSimulated by vm.stepsSimulated.collectAsStateWithLifecycle()
     var name by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("walk") }
 
@@ -194,10 +247,30 @@ fun RecordRouteScreen(onDone: () -> Unit, vm: RecordRouteViewModel = viewModel()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result -> if (result.values.any { it }) vm.startLocation() }
-    LaunchedEffect(Unit) {
+    ) { _ ->
         if (LocationRepository.hasPermission(context)) vm.startLocation()
-        else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        vm.startSteps()
+    }
+    // Recording is when steps are used, so this is where physical activity is asked: once automatically,
+    // after that only from Settings → Privacy & permissions. Location is asked whenever it's missing.
+    LaunchedEffect(Unit) {
+        val settings = SettingsRepository(context)
+        val ask = mutableListOf<String>()
+        if (!LocationRepository.hasPermission(context)) {
+            ask += listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (!StepCounter.hasPermission(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            !settings.settings.first().stepsAsked
+        ) {
+            settings.markStepsAsked()
+            ask += Manifest.permission.ACTIVITY_RECOGNITION
+        }
+        if (ask.isEmpty()) {
+            if (LocationRepository.hasPermission(context)) vm.startLocation()
+            vm.startSteps()
+        } else {
+            permissionLauncher.launch(ask.toTypedArray())
+        }
     }
 
     val camera = rememberCameraPositionState {
@@ -246,6 +319,12 @@ fun RecordRouteScreen(onDone: () -> Unit, vm: RecordRouteViewModel = viewModel()
                     Stat("Time", formatClock(elapsed), Modifier.weight(1f))
                     Stat("Distance", Fmt.distance(distance), Modifier.weight(1f))
                     Stat("Pace", pace(distance, elapsed), Modifier.weight(1f))
+                    Stat(if (stepsSimulated) "Steps (sim.)" else "Steps", "$steps", Modifier.weight(1f))
+                }
+                if (!vm.hasStepSensor && !settings.simulateGps) {
+                    Text("This device has no step counter, so steps show on a real phone.", fontSize = 12.sp, color = Quiet)
+                } else if (mode == "walk" && phase == RecordRouteViewModel.PHASE_DONE) {
+                    Text("Saving a walk teaches ETA your walking pace for future ETAs.", fontSize = 12.sp, color = Quiet)
                 }
 
                 when (phase) {
@@ -281,7 +360,7 @@ fun RecordRouteScreen(onDone: () -> Unit, vm: RecordRouteViewModel = viewModel()
 private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(10.dp)) {
         Text(label, fontSize = 13.sp, color = Quiet)
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 

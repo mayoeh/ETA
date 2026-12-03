@@ -1,5 +1,9 @@
 package edu.virginia.cs4720.eta.ui
 
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.flow.first
+import android.os.Build
 import android.Manifest
 import android.app.Application
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,6 +67,8 @@ import edu.virginia.cs4720.eta.data.RouteStep
 import edu.virginia.cs4720.eta.data.RoutesApi
 import edu.virginia.cs4720.eta.data.Settings
 import edu.virginia.cs4720.eta.data.SettingsRepository
+import edu.virginia.cs4720.eta.data.StepCounter
+import edu.virginia.cs4720.eta.data.personalized
 import edu.virginia.cs4720.eta.data.SavedRoute
 import edu.virginia.cs4720.eta.data.SavedRouteRepository
 import edu.virginia.cs4720.eta.data.resolveTrip
@@ -89,6 +95,11 @@ class RouteViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMod
     private val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     private val routes = RoutesApi(app)
     private val locations = LocationRepository(app)
+    private val stepCounter = StepCounter(app)
+    val hasStepSensor: Boolean = stepCounter.available
+    val tripSteps = MutableStateFlow(0L)        // steps since you tapped Start
+    private var stepsStarted = false
+    private var lastTotal: Long? = null
 
     val settings: StateFlow<Settings> =
         SettingsRepository(app).settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
@@ -99,7 +110,8 @@ class RouteViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMod
     val navigating = MutableStateFlow(navArg)   // Google Maps-style follow view with directions
     val error = MutableStateFlow<String?>(null)
 
-    private var locationStarted = false
+    /** Running location updates; cancelled whenever ETA leaves the screen (see stopLocation). */
+    private var locationJob: Job? = null
     private var routing = false
     private var lastReal: LatLng? = null
     private var simJob: Job? = null
@@ -124,10 +136,23 @@ class RouteViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMod
         }
     }
 
-    fun startLocation() {
-        if (locationStarted) return
-        locationStarted = true
+    /** Counts steps from the step sensor while the turn-by-turn view is on. */
+    fun startSteps() {
+        // Only start once the permission is granted, so asking later still works.
+        if (stepsStarted || !stepCounter.available || !StepCounter.hasPermission(getApplication<Application>())) return
+        stepsStarted = true
         viewModelScope.launch {
+            stepCounter.totals().collect { total ->
+                val last = lastTotal
+                if (last != null && navigating.value && total >= last) tripSteps.value += total - last
+                lastTotal = total
+            }
+        }
+    }
+
+    fun startLocation() {
+        if (locationJob?.isActive == true) return
+        locationJob = viewModelScope.launch {
             locations.updates()
                 .catch { error.value = it.message }
                 .collect { ll ->
@@ -136,6 +161,12 @@ class RouteViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMod
                     routeIfReady()
                 }
         }
+    }
+
+    /** Stops location updates. Called when the app leaves the screen, so ETA never tracks you in the background. */
+    fun stopLocation() {
+        locationJob?.cancel()
+        locationJob = null
     }
 
     /**
@@ -175,7 +206,8 @@ class RouteViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMod
     private suspend fun loadRoute(fetch: suspend () -> RouteResult?) {
         routing = true
         try {
-            fetch()?.let { route.value = it }
+            // Walking trips use your step-learned pace when you have one.
+            fetch()?.let { route.value = it.personalized(plan.value?.travelMode ?: "walk", settings.value) }
             error.value = null
         } catch (e: CancellationException) {
             throw e
@@ -226,6 +258,7 @@ class RouteViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMod
     /** Start / exit the turn-by-turn view. */
     fun toggleNavigation() {
         navigating.value = !navigating.value
+        if (navigating.value) tripSteps.value = 0
     }
 
     /**
@@ -299,12 +332,18 @@ private const val ARRIVED_M = 12.0
 @Composable
 fun RouteScreen(onBack: () -> Unit, onRecord: () -> Unit, vm: RouteViewModel = viewModel()) {
     val context = LocalContext.current
+    // Location runs only while ETA is on screen: stop when you leave, resume when you come back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stopLocation() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (LocationRepository.hasPermission(context)) vm.startLocation()
+    }
     val plan by vm.plan.collectAsStateWithLifecycle()
     val route by vm.route.collectAsStateWithLifecycle()
     val userPosition by vm.position.collectAsStateWithLifecycle()
     val simulating by vm.simulating.collectAsStateWithLifecycle()
     val navigating by vm.navigating.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val tripSteps by vm.tripSteps.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val saveMessage by vm.saveMessage.collectAsStateWithLifecycle()
     val choice by vm.choice.collectAsStateWithLifecycle()
@@ -313,12 +352,35 @@ fun RouteScreen(onBack: () -> Unit, onRecord: () -> Unit, vm: RouteViewModel = v
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var routeName by rememberSaveable { mutableStateOf("") }
 
+    // Location: needed as soon as the map opens (to show you and time the trip).
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result -> if (result.values.any { it }) vm.startLocation() }
-    LaunchedEffect(Unit) {
+    ) { _ ->
         if (LocationRepository.hasPermission(context)) vm.startLocation()
-        else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+    LaunchedEffect(Unit) {
+        if (LocationRepository.hasPermission(context)) {
+            vm.startLocation()
+        } else {
+            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+    // Physical activity: asked only when you start navigating, the only time this screen counts steps.
+    val stepsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        vm.startSteps()
+    }
+    // Asked automatically only the first time; after that it's changed in Settings → Privacy & permissions.
+    LaunchedEffect(navigating) {
+        if (!navigating) return@LaunchedEffect
+        if (StepCounter.hasPermission(context)) {
+            vm.startSteps()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val settings = SettingsRepository(context)
+            if (!settings.settings.first().stepsAsked) {
+                settings.markStepsAsked()
+                stepsLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+        }
     }
 
     val currentRoute = route
@@ -381,7 +443,7 @@ fun RouteScreen(onBack: () -> Unit, onRecord: () -> Unit, vm: RouteViewModel = v
                     cameraPositionState = camera,
                     uiSettings = MapUiSettings(zoomControlsEnabled = false, compassEnabled = true),
                 ) {
-                    if (walkedPart.size >= 2) Polyline(points = walkedPart, color = Color(0xFFBBBBBB), width = 16f)
+                    if (walkedPart.size >= 2) Polyline(points = walkedPart, color = Sage, width = 16f)
                     if (aheadPart.size >= 2) Polyline(points = aheadPart, color = Fill, width = 16f)
                     plan?.let { Marker(state = MarkerState(position = it.dest), title = it.destName) }
                     currentPos?.let {
@@ -396,11 +458,11 @@ fun RouteScreen(onBack: () -> Unit, onRecord: () -> Unit, vm: RouteViewModel = v
                             .background(Fill).border(1.dp, Line).padding(14.dp),
                     ) {
                         if (!direction.arrived) {
-                            Text(Fmt.distance(direction.distanceToTurnM), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                            Text(Fmt.distance(direction.distanceToTurnM), color = OnFill, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                         }
-                        Text(direction.instruction, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(direction.instruction, color = OnFill, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         direction.then?.takeIf { it.isNotBlank() }?.let {
-                            Text("Then: $it", color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                            Text("Then: $it", color = Mustard, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 }
@@ -428,6 +490,20 @@ fun RouteScreen(onBack: () -> Unit, onRecord: () -> Unit, vm: RouteViewModel = v
                     }
                 }
 
+                if (navigating && progress != null) {
+                    // Real step sensor on a phone; on the emulator's simulated walk, an estimate from distance.
+                    val stepsText = when {
+                        vm.hasStepSensor -> "$tripSteps steps"
+                        simulating -> "≈ ${(progress.walkedM / (settings.strideM.takeIf { it > 0 } ?: StepCounter.DEFAULT_STRIDE_M)).toLong()} steps (simulated)"
+                        else -> null
+                    }
+                    if (stepsText != null) {
+                        Text("Steps this trip: $stepsText", fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (settings.usePace && settings.walkPaceMps > 0.3 && plan?.travelMode == "walk") {
+                    Text("Times use your walking pace (${Fmt.pace(settings.walkPaceMps)}), learned from your steps.", fontSize = 12.sp, color = Quiet)
+                }
                 if (progress == null) {
                     Text(if (currentPos == null) "Waiting for your location…" else "Getting your route…", color = Quiet)
                 } else {
@@ -438,7 +514,7 @@ fun RouteScreen(onBack: () -> Unit, onRecord: () -> Unit, vm: RouteViewModel = v
                     LinearProgressIndicator(
                         progress = { progress.fraction },
                         modifier = Modifier.fillMaxWidth().height(10.dp),
-                        color = Fill,
+                        color = Sage,
                         trackColor = Tint,
                     )
                 }
