@@ -11,7 +11,7 @@ ETA tells you when to head out for your next plan, based on where you are, how y
 - **Sign in:** tap **Create account** with any email and password, or **Continue with Google**.
 - **Google Calendar** is read-only and optional. The app is unverified with Google, so you may see "Google hasn't verified this app": tap **Continue** (or **Advanced → Go to ETA**). If Google says access is blocked, your account isn't on the app's test-user list; everything else works without it. Use email: etausertestemail@gmail.com and password: #123@abc
 - **Try it without walking:** Settings → turn on *Simulate walk on the Route screen*, then open a plan's route and tap **Simulate walk (demo)**. On an emulator, Extended controls → Location → Routes → Play route also works.
-- **Security rules:** [`firestore.rules`](firestore.rules), as published in Firebase: [screenshot](docs/screenshots/firestore-rules.png).
+- **Security rules:** [`firestore.rules`](firestore.rules), as published in Firebase: screenshots [1](docs/screenshots/firestore-rules.png), [2](docs/screenshots/firestore-rules-2.png), [3](docs/screenshots/firestore-rules-3.png).
 
 ## Features
 

@@ -88,6 +88,8 @@
   figcaption { font-size: 15px; margin-top: 6px; font-weight: 700; }
   figcaption span { display: block; font-weight: 400; color: var(--soft); }
 
+  .rules-shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
+  .rules-shots img { width: 100%; display: block; border: 1px solid var(--line); background: var(--card); }
   .slides-embed { border: 1px solid var(--line); background: var(--card); padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
   .slides-embed a.dark { background: var(--ink); color: var(--paper); border: 1px solid var(--line); padding: 7px 12px; text-decoration: none; font-weight: 700; }
 
@@ -120,6 +122,7 @@
     <a href="#idea">Idea</a>
     <a href="#team">Team</a>
     <a href="#features">Features</a>
+    <a href="#rules">Security rules</a>
     <a href="#slides">Presentations</a>
     <a href="#updates">Updates</a>
     <a href="#screenshots">Screenshots</a>
@@ -190,6 +193,23 @@
       <tr><td>Google sign-in</td><td>10</td><td class="status-done">Done</td></tr>
     </table>
     <p>110 XP proposed and built; 100 count. Built with Kotlin, Jetpack Compose, Firebase Auth, Cloud Firestore, DataStore, Maps SDK for Android (Maps Compose), the Routes API, Places API (New), the Google Calendar API and Android’s Credential Manager.</p>
+  </section>
+
+  <section id="rules">
+    <p class="eyebrow">Security rules</p>
+    <h2>Firestore rules, as published</h2>
+    <p>The database runs on real rules, not test mode. These screenshots are from the Firebase console; the same rules are in the repo as <a href="https://github.com/mayoeh/ETA/blob/main/firestore.rules"><code>firestore.rules</code></a>.</p>
+    <ul>
+      <li>Plans and saved routes: only their owner can read or write them.</li>
+      <li>Profiles: open one at a time, found only by exact email (searches return at most one result).</li>
+      <li>Friendships: written only in the same batch that accepts a pending request, and only the recipient can accept.</li>
+      <li>Shares: a copy of a plan or route, readable only by its owner and the friends picked; only the owner can write it.</li>
+    </ul>
+    <div class="rules-shots">
+      <a href="screenshots/firestore-rules.png"><img src="screenshots/firestore-rules.png" alt="Firestore rules in the Firebase console, part 1" onerror="this.closest('a').remove();"></a>
+      <a href="screenshots/firestore-rules-2.png"><img src="screenshots/firestore-rules-2.png" alt="Firestore rules in the Firebase console, part 2" onerror="this.closest('a').remove();"></a>
+      <a href="screenshots/firestore-rules-3.png"><img src="screenshots/firestore-rules-3.png" alt="Firestore rules in the Firebase console, part 3" onerror="this.closest('a').remove();"></a>
+    </div>
   </section>
 
   <section id="slides">
