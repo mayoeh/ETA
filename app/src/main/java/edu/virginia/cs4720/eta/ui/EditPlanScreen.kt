@@ -464,7 +464,7 @@ class EditPlanViewModel(app: Application, saved: SavedStateHandle) : AndroidView
                     text = "${Fmt.minutes(mine.durationSec)} · ${Fmt.distance(mine.distanceM.toDouble())}",
                     detail = "From $from by ${Fmt.mode(f.travelMode).lowercase()}" +
                         (if (f.savedRouteId.isNotBlank()) " (saved route)" else "") +
-                        (if (usedPace) " at your walking pace" else "") +
+                        (if (usedPace) " at your walking pace (Google's average walker: ${Fmt.minutes(trip.durationSec)})" else "") +
                         ". Leave by ${Fmt.time(leave)} to arrive ${f.bufferMin.ifBlank { "0" }} min early.",
                 )
             } catch (e: CancellationException) {

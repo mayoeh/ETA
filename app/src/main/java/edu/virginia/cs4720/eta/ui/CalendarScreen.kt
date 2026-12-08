@@ -1,5 +1,17 @@
 package edu.virginia.cs4720.eta.ui
 
+import kotlinx.coroutines.CancellationException
+import edu.virginia.cs4720.eta.data.SharedPlanActions
+import edu.virginia.cs4720.eta.data.SharedPlan
+import edu.virginia.cs4720.eta.data.ShareResponse
+import edu.virginia.cs4720.eta.data.ShareRepository
+import edu.virginia.cs4720.eta.data.Share
+import edu.virginia.cs4720.eta.data.SettingsRepository
+import edu.virginia.cs4720.eta.data.Settings
+import edu.virginia.cs4720.eta.data.FriendRepository
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.AlertDialog
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
@@ -67,6 +79,12 @@ class CalendarViewModel(private val app: Application) : AndroidViewModel(app) {
     private val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val plans = MutableStateFlow<List<Plan>>(emptyList())
     val error = MutableStateFlow<String?>(null)
+    private val settingsRepo = SettingsRepository(app)
+    val settings = MutableStateFlow(Settings())
+    /** Plans friends shared with you (live) and who your friends are, for the "shared" blocks. */
+    val shares = MutableStateFlow<List<Share>>(emptyList())
+    val friendIds = MutableStateFlow<Set<String>>(emptySet())
+    val notice = MutableStateFlow<String?>(null)
 
     init {
         if (uid.isNotEmpty()) {
@@ -75,8 +93,40 @@ class CalendarViewModel(private val app: Application) : AndroidViewModel(app) {
                     .catch { error.value = it.message }
                     .collect { plans.value = it }
             }
+            viewModelScope.launch { settingsRepo.settings.collect { settings.value = it } }
+            viewModelScope.launch {
+                ShareRepository.observeSharedWithMe(uid).catch { }.collect { shares.value = it }
+            }
+            viewModelScope.launch {
+                FriendRepository.observeFriends(uid).catch { }.collect { f -> friendIds.value = f.map { it.uid }.toSet() }
+            }
         }
     }
+
+    /** Add a friend's shared plan to your own plans (gets your leave-by countdown). */
+    fun accept(sp: SharedPlan) {
+        viewModelScope.launch {
+            try {
+                SharedPlanActions.accept(uid, sp, settings.value)
+                settingsRepo.undeclineShare(sp.share.id)
+                notice.value = "Added \"${sp.plan.title}\" to your plans. It leaves from your location; open it to change that."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice.value = "Couldn't add it: ${e.message}"
+            }
+        }
+    }
+
+    /** Hide a friend's shared plan from your calendar (it stays in Friends → Shared with me). */
+    fun decline(sp: SharedPlan) {
+        viewModelScope.launch {
+            settingsRepo.declineShare(sp.share.id)
+            notice.value = "Declined \"${sp.plan.title}\". You can still add it from Friends → Shared with me."
+        }
+    }
+
+    fun dismissNotice() { notice.value = null }
 
     /** Signed in with Google (not email/password)? Then we ask for calendar access on our own. */
     val isGoogleUser: Boolean =
@@ -127,6 +177,15 @@ fun CalendarScreen(
     // Hide Google events you've already turned into plans, so they don't show twice.
     val importedKeys = plans.map { it.importKey }.filter { it.isNotBlank() }.toSet()
     val gEvents = gAll.filter { it.importKey !in importedKeys }
+    // Friends' shared plans you haven't added or declined yet.
+    val shares by vm.shares.collectAsStateWithLifecycle()
+    val friendIds by vm.friendIds.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
+    val pendingShared = SharedPlan.from(shares, friendIds, plans, settings.declinedShares)
+        .filter { it.second == ShareResponse.Pending }.map { it.first }
+    var openShareId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openShared = pendingShared.firstOrNull { it.share.id == openShareId }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) vm.finishConsent(result.data) else GoogleCalendar.declined()
@@ -176,6 +235,7 @@ fun CalendarScreen(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
             error?.let { NoticeBox(it) }
+            notice?.let { Box(Modifier.clickable(onClick = vm::dismissNotice).padding(bottom = 6.dp)) { NoticeBox(it) } }
             ChoiceRow(listOf("week" to "Week", "month" to "Month"), view, { view = it })
             GoogleCalendarBar(gStatus, gAll.size, gError, onConnect = ::connect, onRefresh = vm::refreshGoogle)
 
@@ -201,23 +261,69 @@ fun CalendarScreen(
             }
 
             if (view == "week") {
-                WeekGrid(plans, gEvents, weekStart(selected), today, onOpenPlan, onImportEvent)
+                WeekGrid(plans, gEvents, pendingShared, weekStart(selected), today, onOpenPlan, onImportEvent,
+                    onOpenShared = { openShareId = it.share.id })
             } else {
-                MonthGrid(plans, gEvents, selected, today, onSelect = { selectedIso = it.toString() })
-                DayList(plans, gEvents, selected, onOpenPlan, onImportEvent)
+                MonthGrid(plans, gEvents, pendingShared, selected, today, onSelect = { selectedIso = it.toString() })
+                DayList(plans, gEvents, pendingShared, selected, onOpenPlan, onImportEvent,
+                    onOpenShared = { openShareId = it.share.id })
             }
         }
     }
+
+    openShared?.let { sp ->
+        SharedPlanDialog(
+            sp = sp,
+            onAccept = { vm.accept(sp); openShareId = null },
+            onDecline = { vm.decline(sp); openShareId = null },
+            onLeave = { openShareId = null },
+        )
+    }
+}
+
+/** First name only, to keep calendar blocks short. */
+private fun firstName(name: String) = name.trim().substringBefore(' ').ifBlank { "Friend" }
+
+/** A friend's shared plan: add it, decline it, or leave it on your calendar undecided. */
+@Composable
+private fun SharedPlanDialog(sp: SharedPlan, onAccept: () -> Unit, onDecline: () -> Unit, onLeave: () -> Unit) {
+    val p = sp.plan
+    val whenText = if (p.repeatDays.isNotEmpty()) "Every " + p.repeatDays.joinToString(", ") { it.lowercase().replaceFirstChar(Char::uppercase) }
+    else runCatching { LocalDate.parse(p.date).format(dayTitle) }.getOrDefault(p.date)
+    AlertDialog(
+        onDismissRequest = onLeave,
+        containerColor = Cream,
+        title = { Text(p.title, fontFamily = Alata) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${sp.share.ownerName} shared this plan with you.", color = Quiet, fontSize = 14.sp)
+                Text("$whenText · ${Fmt.time(p.localTime())} – ${Fmt.time(p.localEndTime())}", fontWeight = FontWeight.Bold)
+                Text("${p.destName} · ${p.category}", fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Add it to get your own leave-by countdown from where you are. Decline hides it from your calendar. " +
+                    "Not sure yet? Leave it here.", fontSize = 13.sp, color = Quiet)
+            }
+        },
+        confirmButton = { PrimaryButton("Add to my plans", onAccept) },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDecline) { Text("Decline", color = Ink) }
+                TextButton(onClick = onLeave) { Text("Leave it", color = Ink) }
+            }
+        },
+    )
 }
 
 @Composable
 private fun WeekGrid(
     plans: List<Plan>,
     gEvents: List<CalendarEvent>,
+    shared: List<SharedPlan>,
     start: LocalDate,
     today: LocalDate,
     onOpenPlan: (String) -> Unit,
     onImportEvent: (CalendarEvent) -> Unit,
+    onOpenShared: (SharedPlan) -> Unit,
 ) {
     val days = (0..6).map { start.plusDays(it.toLong()) }
     Column(Modifier.fillMaxSize()) {
@@ -278,6 +384,29 @@ private fun WeekGrid(
                         }
                     }
                 }
+                // Friends' shared plans waiting for an answer: paper with a category stripe and their name.
+                days.forEachIndexed { i, d ->
+                    shared.filter { it.plan.occursOn(d) }.forEach { sp ->
+                        val p = sp.plan
+                        val startH = p.localTime().hour + p.localTime().minute / 60f
+                        val endH = p.localEndTime().hour + p.localEndTime().minute / 60f
+                        val top = (startH - FIRST_HOUR).coerceIn(0f, hours.toFloat())
+                        val bottom = (endH - FIRST_HOUR).coerceIn(top + 0.4f, hours.toFloat() + 1f)
+                        Row(
+                            Modifier
+                                .offset(x = TIME_COL + colWidth * i + 1.dp, y = HOUR_HEIGHT * top + 1.dp)
+                                .width(colWidth - 2.dp)
+                                .height(HOUR_HEIGHT * (bottom - top) - 2.dp)
+                                .border(1.dp, Line)
+                                .background(Paper)
+                                .clickable { onOpenShared(sp) },
+                        ) {
+                            Box(Modifier.width(3.dp).fillMaxHeight().background(categoryColor(p.category)))
+                            Text("${firstName(sp.share.ownerName)} · ${p.title}", fontSize = 10.sp, maxLines = 3,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(2.dp))
+                        }
+                    }
+                }
                 days.forEachIndexed { i, d ->
                     plans.filter { it.occursOn(d) }.forEach { p ->
                         val startH = p.localTime().hour + p.localTime().minute / 60f
@@ -304,7 +433,7 @@ private fun WeekGrid(
 }
 
 @Composable
-private fun MonthGrid(plans: List<Plan>, gEvents: List<CalendarEvent>, selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
+private fun MonthGrid(plans: List<Plan>, gEvents: List<CalendarEvent>, shared: List<SharedPlan>, selected: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
     val month = YearMonth.from(selected)
     val first = month.atDay(1)
     val leading = first.dayOfWeek.value % 7   // blanks before day 1 (Sunday-first)
@@ -324,7 +453,8 @@ private fun MonthGrid(plans: List<Plan>, gEvents: List<CalendarEvent>, selected:
                         Box(Modifier.weight(1f).height(44.dp))
                     } else {
                         val on = d == selected
-                        val count = plans.count { it.occursOn(d) } + gEvents.count { it.begin.toLocalDate() == d }
+                        val count = plans.count { it.occursOn(d) } + gEvents.count { it.begin.toLocalDate() == d } +
+                            shared.count { it.plan.occursOn(d) }
                         Column(
                             Modifier
                                 .weight(1f)
@@ -349,18 +479,21 @@ private fun MonthGrid(plans: List<Plan>, gEvents: List<CalendarEvent>, selected:
 private fun DayList(
     plans: List<Plan>,
     gEvents: List<CalendarEvent>,
+    shared: List<SharedPlan>,
     day: LocalDate,
     onOpenPlan: (String) -> Unit,
     onImportEvent: (CalendarEvent) -> Unit,
+    onOpenShared: (SharedPlan) -> Unit,
 ) {
     val dayPlans = plans.filter { it.occursOn(day) }.sortedBy { it.startTime }
     val dayEvents = gEvents.filter { it.begin.toLocalDate() == day }
+    val dayShared = shared.filter { it.plan.occursOn(day) }.sortedBy { it.plan.startTime }
     Column(
         Modifier.fillMaxWidth().padding(top = 12.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(day.format(dayTitle), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        if (dayPlans.isEmpty() && dayEvents.isEmpty()) Text("No plans this day.", color = Quiet)
+        if (dayPlans.isEmpty() && dayEvents.isEmpty() && dayShared.isEmpty()) Text("No plans this day.", color = Quiet)
         dayPlans.forEach { p ->
             Row(
                 Modifier.fillMaxWidth().border(1.dp, Line).clickable { onOpenPlan(p.id) }.padding(10.dp),
@@ -370,6 +503,18 @@ private fun DayList(
                 Text("  ${p.title}", modifier = Modifier.weight(1f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(p.destName, fontSize = 12.sp, color = Quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.width(110.dp))
+            }
+        }
+        dayShared.forEach { sp ->
+            val p = sp.plan
+            Row(
+                Modifier.fillMaxWidth().border(1.dp, Line).background(Paper).clickable { onOpenShared(sp) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${Fmt.time(p.localTime())} – ${Fmt.time(p.localEndTime())}", fontSize = 14.sp)
+                Text("  ${firstName(sp.share.ownerName)} · ${p.title}", modifier = Modifier.weight(1f), fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Respond", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
             }
         }
         dayEvents.forEach { e ->

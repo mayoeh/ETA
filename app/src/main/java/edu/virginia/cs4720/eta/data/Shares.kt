@@ -107,3 +107,57 @@ object ShareRepository {
         }
     }
 }
+
+/** What you've done with a plan a friend shared: nothing yet, added it, or declined it. */
+enum class ShareResponse { Pending, Accepted, Declined }
+
+/** A friend's shared plan as it shows on your calendar. */
+data class SharedPlan(val share: Share, val plan: Plan) {
+    /** Saved on the copy in your plans, so the calendar knows you already added it. */
+    val importKey: String get() = acceptKey(share.id)
+
+    companion object {
+        fun acceptKey(shareId: String) = "share_$shareId"
+
+        /**
+         * Shared plans from current friends, with your response to each.
+         * Accepted = you have a plan whose importKey points at it; Declined = you hid it (kept on this phone).
+         */
+        fun from(shares: List<Share>, friendIds: Set<String>, myPlans: List<Plan>, declined: Set<String>): List<Pair<SharedPlan, ShareResponse>> {
+            val accepted = myPlans.map { it.importKey }.toSet()
+            return shares.filter { it.type == Share.PLAN && it.ownerUid in friendIds }.mapNotNull { s ->
+                val plan = s.plan ?: return@mapNotNull null
+                val response = when {
+                    acceptKey(s.id) in accepted -> ShareResponse.Accepted
+                    s.id in declined -> ShareResponse.Declined
+                    else -> ShareResponse.Pending
+                }
+                SharedPlan(s, plan) to response
+            }
+        }
+    }
+}
+
+object SharedPlanActions {
+    /**
+     * "Add to my plans": copies the friend's plan into yours (same place, day and times) so you get
+     * your own leave-by countdown. It leaves from your current location with your own buffer; you can
+     * edit it like any plan. It isn't re-shared.
+     */
+    suspend fun accept(uid: String, sp: SharedPlan, settings: Settings): String {
+        val p = sp.plan
+        val mine = p.copy(
+            id = "",
+            bufferMin = settings.defaultBuffer,
+            originMode = "current",
+            originName = "",
+            originLat = 0.0,
+            originLng = 0.0,
+            savedRouteId = "",   // their saved routes aren't yours
+            shared = false,
+            invitees = emptyList(),
+            importKey = sp.importKey,
+        )
+        return PlanRepository.save(uid, mine)
+    }
+}

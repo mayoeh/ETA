@@ -1,6 +1,10 @@
 package edu.virginia.cs4720.eta
 
 import android.net.Uri
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import edu.virginia.cs4720.eta.ui.SetupScreen
 import edu.virginia.cs4720.eta.data.SettingsRepository
 import kotlinx.coroutines.launch
@@ -66,8 +70,21 @@ fun NavHostController.goToTab(route: String) {
     }
 }
 
+/**
+ * Each sign-in gets a brand-new set of screens. Signing out bumps [session], which throws away the
+ * whole navigation state, including tabs saved by goToTab and their ViewModels. Otherwise the next
+ * account would get the old screens back, still holding the signed-out user's (now denied) listeners.
+ */
 @Composable
 fun EtaNavHost() {
+    var session by rememberSaveable { mutableIntStateOf(0) }
+    key(session) {
+        EtaSession(onSignedOut = { session++ })
+    }
+}
+
+@Composable
+private fun EtaSession(onSignedOut: () -> Unit) {
     val nav = rememberNavController()
     // Decided once, so a recomposition never rebuilds the nav graph.
     val start = remember { if (FirebaseAuth.getInstance().currentUser != null) "today" else "login" }
@@ -132,9 +149,7 @@ fun EtaNavHost() {
             }
             composable("settings") {
                 SettingsScreen(
-                    onSignedOut = {
-                        nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } }
-                    },
+                    onSignedOut = onSignedOut,   // fresh screens, starting at Login
                 )
             }
             composable(

@@ -58,6 +58,12 @@ import edu.virginia.cs4720.eta.data.Plan
 import edu.virginia.cs4720.eta.data.SavedRoute
 import edu.virginia.cs4720.eta.data.SavedRouteRepository
 import edu.virginia.cs4720.eta.data.Share
+import edu.virginia.cs4720.eta.data.SharedPlanActions
+import edu.virginia.cs4720.eta.data.SharedPlan
+import edu.virginia.cs4720.eta.data.ShareResponse
+import edu.virginia.cs4720.eta.data.SettingsRepository
+import edu.virginia.cs4720.eta.data.Settings
+import edu.virginia.cs4720.eta.data.PlanRepository
 import edu.virginia.cs4720.eta.data.ShareRepository
 import edu.virginia.cs4720.eta.data.UserProfile
 import kotlinx.coroutines.CancellationException
@@ -76,6 +82,10 @@ class FriendsViewModel(app: Application) : AndroidViewModel(app) {
     val outgoing = MutableStateFlow<List<FriendRequest>>(emptyList())
     val friends = MutableStateFlow<List<Friend>>(emptyList())
     val shared = MutableStateFlow<List<Share>>(emptyList())
+    /** Your own plans and settings, to tell which shared plans you've added or declined. */
+    val myPlans = MutableStateFlow<List<Plan>>(emptyList())
+    val settings = MutableStateFlow(Settings())
+    private val settingsRepo = SettingsRepository(app)
 
     // Compose state in the ViewModel, so rotation keeps it.
     var email by mutableStateOf("")
@@ -109,6 +119,8 @@ class FriendsViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 FriendRepository.observeFriends(uid).catch { message = "Friends: ${it.message}" }.collect { friends.value = it }
             }
+            viewModelScope.launch { PlanRepository.observe(uid).catch { }.collect { myPlans.value = it } }
+            viewModelScope.launch { settingsRepo.settings.collect { settings.value = it } }
             viewModelScope.launch {
                 ShareRepository.observeSharedWithMe(uid).catch { message = "Shared with me: ${it.message}" }
                     .collect { shared.value = it }
@@ -163,6 +175,16 @@ class FriendsViewModel(app: Application) : AndroidViewModel(app) {
         message = "Saved to your Routes."
     }
 
+    fun acceptPlan(sp: SharedPlan) = act("Couldn't add it") {
+        SharedPlanActions.accept(uid, sp, settings.value)
+        settingsRepo.undeclineShare(sp.share.id)
+        message = "Added \"${sp.plan.title}\" to your plans."
+    }
+
+    fun declinePlan(sp: SharedPlan) = act("Couldn't decline") {
+        settingsRepo.declineShare(sp.share.id)
+    }
+
     fun dismissMessage() { message = null }
 
     private suspend fun myProfile(): UserProfile =
@@ -193,6 +215,8 @@ fun FriendsScreen(vm: FriendsViewModel = viewModel()) {
     val outgoing by vm.outgoing.collectAsStateWithLifecycle()
     val friends by vm.friends.collectAsStateWithLifecycle()
     val allShared by vm.shared.collectAsStateWithLifecycle()
+    val myPlans by vm.myPlans.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val friendIds = friends.map { it.uid }.toSet()
     // Only show things from people who are still your friends.
     val shared = allShared.filter { it.ownerUid in friendIds }
@@ -218,7 +242,9 @@ fun FriendsScreen(vm: FriendsViewModel = viewModel()) {
                 if (page == "friends") {
                     friendsPage(vm, incoming, outgoing, friends, friendIds)
                 } else {
-                    sharedPage(vm, shared)
+                    val responses = SharedPlan.from(shared, friendIds, myPlans, settings.declinedShares)
+                        .associate { it.first.share.id to it.second }
+                    sharedPage(vm, shared, responses)
                 }
             }
         }
@@ -304,7 +330,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.friendsPage(
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.sharedPage(vm: FriendsViewModel, shared: List<Share>) {
+private fun androidx.compose.foundation.lazy.LazyListScope.sharedPage(
+    vm: FriendsViewModel,
+    shared: List<Share>,
+    responses: Map<String, ShareResponse>,
+) {
     item {
         Text("Plans and routes your friends chose to share with you. New ones appear here as soon as they're shared.",
             fontSize = 14.sp, color = Quiet)
@@ -315,7 +345,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sharedPage(vm: Friend
     items(shared, key = { it.id }) { s ->
         val open = vm.expandedShare == s.id
         when (s.type) {
-            Share.PLAN -> s.plan?.let { SharedPlanCard(s.ownerName, it) }
+            Share.PLAN -> s.plan?.let { p ->
+                val sp = SharedPlan(s, p)
+                SharedPlanCard(s.ownerName, p, responses[s.id] ?: ShareResponse.Pending,
+                    onAccept = { vm.acceptPlan(sp) }, onDecline = { vm.declinePlan(sp) })
+            }
             Share.ROUTE -> s.route?.let {
                 SharedRouteCard(s.ownerName, it, open, onToggle = { vm.toggleShare(s.id) }, onSave = { vm.saveRoute(s) })
             }
@@ -324,7 +358,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sharedPage(vm: Friend
 }
 
 @Composable
-private fun SharedPlanCard(owner: String, p: Plan) {
+private fun SharedPlanCard(owner: String, p: Plan, response: ShareResponse, onAccept: () -> Unit, onDecline: () -> Unit) {
     val today = LocalDate.now()
     val whenText = if (p.repeatDays.isNotEmpty()) {
         "Every " + p.repeatDays.mapNotNull { dayNames[it] }.joinToString(", ")
@@ -340,6 +374,18 @@ private fun SharedPlanCard(owner: String, p: Plan) {
             Text("$whenText · ${Fmt.time(p.localTime())}–${Fmt.time(p.localEndTime())}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text("${p.destName} · ${p.category} · ${Fmt.mode(p.travelMode)}", fontSize = 13.sp, color = Quiet,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            when (response) {
+                ShareResponse.Accepted -> Text("✓ In your plans", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+                ShareResponse.Declined -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Declined", color = Quiet, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onAccept) { Text("Add anyway", color = Ink) }
+                }
+                ShareResponse.Pending -> Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton("Add to my plans", onAccept)
+                    SecondaryButton("Decline", onDecline)
+                }
+            }
         }
     }
 }

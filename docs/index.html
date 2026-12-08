@@ -5,15 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ETA · CS 4720 Final Project</title>
 <meta name="description" content="ETA tells you exactly when to leave for your next plan. CS 4720 Fall 2026 final project blog.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alata&family=Blinker:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
+  /* Same palette and fonts as the app (and the slides it was styled after). */
   :root {
-    --ink: #262626;
-    --soft: #555555;
-    --paper: #F4F4F2;
-    --card: #FBFBF9;
-    --line: #262626;
-    --fill: #555555;
-    --tint: #E6E6E3;
+    --ink: #1A1A1A;
+    --soft: #5E5B53;
+    --paper: #F5F0E2;
+    --card: #FBF8EF;
+    --line: #1A1A1A;
+    --tint: #EAE3D0;
+    --sage: #ADBA85;
+    --mustard: #F4C76B;
+    --sky: #BBCDD2;
+    --clay: #E2B6A3;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -21,33 +28,39 @@
     margin: 0;
     background: var(--paper);
     color: var(--ink);
-    font: 17px/1.6 Arial, Helvetica, sans-serif;
+    font: 18px/1.55 "Blinker", Arial, Helvetica, sans-serif;
   }
+  h1, h2, h3, .post-head strong { font-family: "Alata", Arial, Helvetica, sans-serif; font-weight: 400; }
   a { color: var(--ink); }
-  a:hover { color: #000; }
   .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
 
-  header.hero { background: var(--ink); color: var(--paper); padding: 56px 0 40px; }
-  .logo-box { width: 64px; height: 64px; border: 3px solid var(--paper); margin-bottom: 20px; }
-  .hero h1 { font-size: 64px; line-height: 1; margin: 0; letter-spacing: 1px; }
-  .hero .tag { font-size: 24px; margin: 12px 0 4px; color: #E2E2DF; }
-  .hero .meta { color: #BDBDBA; margin: 0; }
-  .hero a { color: var(--paper); }
-  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
-  .btn { display: inline-block; border: 2px solid var(--paper); color: var(--paper); text-decoration: none; padding: 8px 14px; font-weight: 700; }
-  .btn:hover { background: var(--paper); color: var(--ink); }
+  header.hero { background: var(--paper); border-bottom: 1px solid var(--line); padding: 48px 0 36px; }
+  .squares { display: flex; gap: 10px; margin-bottom: 18px; }
+  .squares span { width: 28px; height: 28px; border: 1px solid var(--line); }
+  .hero h1 { font-size: 80px; line-height: 1; margin: 0; }
+  .hero .tag { font-size: 26px; margin: 10px 0 4px; }
+  .hero .meta { color: var(--soft); margin: 0; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .btn { display: inline-block; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-decoration: none; padding: 8px 14px; font-weight: 700; }
+  .btn.dark { background: var(--ink); color: var(--paper); }
+  .btn:hover { background: var(--mustard); color: var(--ink); }
 
-  nav.toc { border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+  nav.toc { border-bottom: 1px solid var(--line); background: var(--ink); position: sticky; top: 0; z-index: 2; }
   nav.toc .wrap { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 20px; }
-  nav.toc a { text-decoration: none; font-weight: 700; font-size: 15px; }
+  nav.toc a { text-decoration: none; font-weight: 700; font-size: 16px; color: var(--paper); }
+  nav.toc a:hover { color: var(--mustard); }
 
   section { padding: 40px 0 8px; }
-  h2 { font-size: 30px; margin: 0 0 6px; }
-  .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 3px; color: var(--soft); margin: 0 0 4px; text-transform: uppercase; }
-  h3 { font-size: 20px; margin: 22px 0 6px; }
-  p.lead { font-size: 20px; }
+  h2 { font-size: 32px; margin: 0 0 6px; }
+  .eyebrow { font-size: 14px; font-weight: 700; letter-spacing: 3px; color: var(--soft); margin: 0 0 4px; text-transform: uppercase; }
+  h3 { font-size: 21px; margin: 22px 0 6px; }
+  p.lead { font-size: 21px; }
 
-  .box { border: 2px solid var(--line); background: var(--card); padding: 18px 20px; }
+  .box { border: 1px solid var(--line); background: var(--card); padding: 16px 18px; border-left-width: 8px; }
+  .box.sky { border-left-color: var(--sky); }
+  .box.sage { border-left-color: var(--sage); }
+  .box.mustard { border-left-color: var(--mustard); }
+  .box.clay { border-left-color: var(--clay); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
   .grid .box h3 { margin-top: 0; }
 
@@ -56,33 +69,32 @@
   th { background: var(--tint); }
   .status-done { font-weight: 700; }
 
-  .post { border: 2px solid var(--line); background: var(--card); margin: 18px 0; }
-  .post-head { background: var(--fill); color: #FBFBF9; padding: 10px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
-  .post-head strong { font-size: 19px; }
+  .post { border: 1px solid var(--line); background: var(--card); margin: 18px 0; }
+  .post-head { background: var(--ink); color: var(--paper); padding: 10px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+  .post-head strong { font-size: 20px; }
+  .post.latest .post-head { background: var(--mustard); color: var(--ink); border-bottom: 1px solid var(--line); }
   .post-body { padding: 4px 18px 14px; }
-  .post.upcoming { border-style: dashed; background: transparent; }
-  .post.upcoming .post-head { background: var(--tint); color: var(--ink); }
 
   .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
   figure { margin: 0; }
-  .shot { position: relative; aspect-ratio: 9 / 19.5; border: 2px solid var(--line); background: var(--card); overflow: hidden; }
+  .shot { position: relative; aspect-ratio: 9 / 19.5; border: 1px solid var(--line); background: var(--card); overflow: hidden; }
   .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  /* Wireframe-style placeholder shown until the screenshot file exists */
+  /* Placeholder shown until the screenshot file exists in docs/screenshots/ */
   .shot.missing { background:
       linear-gradient(to top right, transparent calc(50% - 1px), #9a9a9a, transparent calc(50% + 1px)),
       linear-gradient(to top left, transparent calc(50% - 1px), #9a9a9a, transparent calc(50% + 1px)),
       var(--card); }
   .shot.missing::after { content: "Screenshot coming"; position: absolute; left: 8px; right: 8px; bottom: 8px; background: var(--card); border: 1px solid var(--line); padding: 4px 6px; font-size: 13px; text-align: center; }
-  figcaption { font-size: 14px; margin-top: 6px; font-weight: 700; }
+  figcaption { font-size: 15px; margin-top: 6px; font-weight: 700; }
   figcaption span { display: block; font-weight: 400; color: var(--soft); }
 
-  .slides-embed { border: 2px solid var(--line); background: var(--card); padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
-  .slides-embed a.dark { background: var(--fill); color: #FBFBF9; border: 2px solid var(--line); padding: 7px 12px; text-decoration: none; font-weight: 700; }
+  .slides-embed { border: 1px solid var(--line); background: var(--card); padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+  .slides-embed a.dark { background: var(--ink); color: var(--paper); border: 1px solid var(--line); padding: 7px 12px; text-decoration: none; font-weight: 700; }
 
-  footer { margin-top: 48px; padding: 24px 0 40px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+  footer { margin-top: 48px; padding: 24px 0 40px; border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; }
   @media (max-width: 560px) {
-    .hero h1 { font-size: 48px; }
-    .hero .tag { font-size: 20px; }
+    .hero h1 { font-size: 56px; }
+    .hero .tag { font-size: 21px; }
     th, td { padding: 6px; font-size: 15px; }
   }
 </style>
@@ -91,14 +103,13 @@
 
 <header class="hero">
   <div class="wrap">
-    <div class="logo-box" aria-hidden="true"></div>
+    <div class="squares" aria-hidden="true"><span style="background:var(--sage)"></span><span style="background:var(--mustard)"></span><span style="background:var(--sky)"></span></div>
     <h1>ETA</h1>
-    <p class="tag">Know exactly when to leave.</p>
-    <p class="meta">CS 4720 Mobile Application Development · Fall 2026 · Final project by Emma</p>
+    <p class="meta">Emma Mayo (dwb7hb)</p>
     <div class="links">
-      <!-- Replace YOUR-USERNAME with your GitHub username -->
-      <a class="btn" href="https://github.com/mayoeh/ETA">Code on GitHub</a>
-      <a class="btn" href="#updates">Project updates</a>
+      <a class="btn dark" href="https://github.com/mayoeh/ETA/releases/latest/download/ETA.apk">Download the APK</a>
+      <a class="btn" href="https://github.com/mayoeh/ETA">View Code on GitHub</a>
+      <a class="btn" href="#updates">Project Updates</a>
       <a class="btn" href="#screenshots">Screenshots</a>
     </div>
   </div>
@@ -120,19 +131,23 @@
   <section id="idea">
     <p class="eyebrow">The idea</p>
     <h2>Stop guessing when to head out</h2>
-    <p class="lead">Add your schedule, and ETA tells you exactly when to leave, based on where you are, how you’re getting there, and how long the trip really takes. Share plans with friends so everyone knows what’s going on, or so you can head over together.</p>
+    <p class="lead">Add your schedule, or pull it in from Google Calendar, and ETA tells you exactly when to leave, based on where you are, how you’re getting there, and how fast you actually walk. Share plans and routes with the friends you choose.</p>
     <div class="grid">
-      <div class="box">
+      <div class="box sky">
         <h3>Plan anything</h3>
-        <p>Classes, work, errands and social plans, one-time or repeating, with start and end times and a leave-early buffer.</p>
+        <p>Classes, work, errands and social plans, one-time or repeating, with a leave-early buffer. Turn Google Calendar events into plans with one tap.</p>
       </div>
-      <div class="box">
+      <div class="box mustard">
         <h3>Leave on time</h3>
-        <p>Today counts down to when you should leave, using your GPS location and Google’s Routes API for walk, bike or bus.</p>
+        <p>Today counts down to when you should leave, using GPS and Google’s Routes API for walk, bike or bus, and your own walking pace learned from your steps.</p>
       </div>
-      <div class="box">
+      <div class="box sage">
         <h3>Follow your route</h3>
-        <p>Turn-by-turn directions with live progress along the path, plus routes you’ve recorded or saved yourself.</p>
+        <p>Turn-by-turn directions with live progress, the fastest route or one you recorded yourself, and Share ETA to any app.</p>
+      </div>
+      <div class="box clay">
+        <h3>Share with friends</h3>
+        <p>Add friends by email address, share a plan or route with the ones you pick, and add, decline or keep what friends share with you.</p>
       </div>
     </div>
   </section>
@@ -143,11 +158,11 @@
     <table>
       <tr><th style="width:28%">Person</th><th>Work</th></tr>
       <tr>
-        <td><b>Emma</b> (solo)</td>
-        <td>Idea and pitch, wireframes, Firestore data model and security rules, all Android code (Kotlin + Jetpack Compose), Firebase and Google Maps Platform setup, testing, slides and this site.</td>
+        <td><b>Emma Mayo</b></td>
+        <td>Idea and pitch, wireframes and the visual design, Firestore data model and security rules, the Android app (Kotlin + Jetpack Compose), Firebase, Google Maps Platform and Google Calendar setup, testing, presentations and this site.</td>
       </tr>
     </table>
-    <p>AI assistance (Claude) was used for brainstorming, wireframes and parts of the code; I reviewed, tested and changed everything I submit. Details are in the repo’s README.</p>
+    <p>I used Claude (AI) for first drafts of much of the Google code, and website formatting. Details are in the README’s AI usage section.</p>
   </section>
 
   <section id="features">
@@ -155,31 +170,31 @@
     <h2>What the app does</h2>
     <h3>Required features</h3>
     <table>
-      <tr><th style="width:48%">Requirement</th><th>How ETA meets it</th><th style="width:16%">Status</th></tr>
-      <tr><td>Login with Firebase Authentication</td><td>Email/password, plus Google sign-in</td><td class="status-done">Done</td></tr>
-      <tr><td>3+ screens with real interactions</td><td>Today, Calendar, Edit plan, Route, Record a route, Routes, Friends, Settings</td><td class="status-done">Done</td></tr>
-      <tr><td>Data in Cloud Firestore with security rules</td><td>Plans, saved routes and profiles; owner-only rules, friends read shared plans</td><td class="status-done">Done</td></tr>
-      <tr><td>Interaction with other users’ data</td><td>Friends: search, requests, see friends’ shared plans</td><td class="status-done">Done</td></tr>
-      <tr><td>Survives rotation and interruptions</td><td>State kept in ViewModels and saved state</td><td class="status-done">Done</td></tr>
+      <tr><th style="width:36%">Requirement</th><th>How ETA meets it</th><th style="width:12%">Status</th></tr>
+      <tr><td>Starts at a Firebase Authentication login</td><td>Email/password (create account, password reset), plus Google sign-in</td><td class="status-done">Done</td></tr>
+      <tr><td>3+ screens with real interactions</td><td>Today, Calendar, Add from calendar, Edit plan, Route, Record a route, Routes, Friends, Settings, Before you start</td><td class="status-done">Done</td></tr>
+      <tr><td>Survives interruption</td><td>Screen state in ViewModels, saved state and <code>rememberSaveable</code>: rotate, take a call, or leave and come back without losing anything. Location pauses while the app is off screen and resumes on return.</td><td class="status-done">Done</td></tr>
+      <tr><td>Data in Cloud Firestore with real security rules</td><td>Plans, saved routes, profiles, friend requests, friendships and shares. Plans and routes are owner-only; a share is readable only by its owner and the friends picked; profiles can only be found by exact email.</td><td class="status-done">Done</td></tr>
+      <tr><td>Interaction with other users’ data</td><td>Friend requests; plans and routes shared with chosen friends; a live “Shared with me” page; friends’ shared plans on your calendar to add, decline or keep</td><td class="status-done">Done</td></tr>
+      <tr><td>Reasonable polish</td><td>A consistent theme (cream, sage, mustard and sky, Alata and Blinker fonts), clear feedback messages, and a privacy screen explaining each permission</td><td class="status-done">Done</td></tr>
     </table>
 
-    <h3>Optional XP features</h3>
+    <h3>Optional XP features (proposed at Show &amp; Tell 1)</h3>
     <table>
-      <tr><th style="width:48%">Feature</th><th style="width:12%">XP</th><th>Status</th></tr>
-      <tr><td>Meaningful GPS (map, countdown, live route progress)</td><td>25</td><td class="status-done">Done</td></tr>
+      <tr><th style="width:52%">Feature</th><th style="width:10%">XP</th><th>Status</th></tr>
+      <tr><td>Meaningful GPS: leave-by countdown, route maps, live progress, route recording</td><td>25</td><td class="status-done">Done</td></tr>
+      <tr><td>Step count: steps per trip; recorded walks teach your pace and stride, used in every walking ETA</td><td>25</td><td class="status-done">Done</td></tr>
       <tr><td>External API: Google Maps Platform Routes API</td><td>20</td><td class="status-done">Done</td></tr>
-      <tr><td>3+ settings in DataStore (travel mode, buffer, use my pace, saved places)</td><td>15</td><td class="status-done">Done</td></tr>
-      <tr><td>Share into other apps (Share ETA)</td><td>15</td><td class="status-done">Done</td></tr>
-      <tr><td>Step count: steps per trip, learned walking pace used in walking ETAs</td><td>25</td><td class="status-done">Done</td></tr>
+      <tr><td>3+ settings in DataStore: travel mode, buffer, use my pace, saved places, demo switch</td><td>15</td><td class="status-done">Done</td></tr>
+      <tr><td>Share into other apps: Share ETA</td><td>15</td><td class="status-done">Done</td></tr>
       <tr><td>Google sign-in</td><td>10</td><td class="status-done">Done</td></tr>
     </table>
-    <p>Built with Kotlin, Jetpack Compose, Firebase Auth, Cloud Firestore, DataStore, Maps SDK for Android (Maps Compose), the Routes API and Places API (New).</p>
+    <p>110 XP proposed and built; 100 count. Built with Kotlin, Jetpack Compose, Firebase Auth, Cloud Firestore, DataStore, Maps SDK for Android (Maps Compose), the Routes API, Places API (New), the Google Calendar API and Android’s Credential Manager.</p>
   </section>
 
   <section id="slides">
     <p class="eyebrow">Presentations</p>
     <h2>Presentations</h2>
-    <!-- Pitch: export the deck as PDF into docs/. Show & Tell pages are Markdown files in docs/ (GitHub Pages turns them into .html). -->
     <div class="slides-embed" style="margin-bottom:12px">
       <div><b>Pitch</b> · Oct 27 · the idea, the screens, who does what</div>
       <a class="dark" href="pitch-slides.pdf">Open slides (PDF)</a>
@@ -194,21 +209,35 @@
     <p class="eyebrow">Running blog</p>
     <h2>Project updates</h2>
 
+    <article class="post latest">
+      <div class="post-head"><strong>Final submission</strong><span>Dec 8, 2026</span></div>
+      <div class="post-body">
+        <h3>Changed after Demo Day</h3>
+        <ul>
+          <li><b>Shared plans on your calendar:</b> a plan a friend shares now appears on your Calendar with their name. Tap it to add it to your plans (you get your own leave-by countdown), decline it, or leave it there undecided. The same choices are on Friends → Shared with me.</li>
+          <li><b>Walking pace you can see:</b> the travel-time preview shows your time next to Google’s average-walker time, so the step-learned pace is visible.</li>
+          <li><b>Fixed:</b> signing out and back in no longer shows “permission denied” on the Calendar and Routes tabs; every sign-in now starts with fresh screens.</li>
+        </ul>
+        <h3>Try it</h3>
+        <p><a href="https://github.com/mayoeh/ETA/releases/latest/download/ETA.apk"><b>Download the APK</b></a>, then create an account with any email. The README has install notes and the AI usage section.</p>
+      </div>
+    </article>
+
     <article class="post">
       <div class="post-head"><strong>Demo Day: the finished app</strong><span>Dec 3, 2026</span></div>
       <div class="post-body">
         <h3>Finished since Show &amp; Tell 2</h3>
         <ul>
-          <li><b>Friends</b>, the required “other users’ data” feature: search people by name or email, send, accept or decline requests, and see the plans each friend marks “Share with friends” for the next 7 days. Firestore rules only let friends read shared plans, and a friendship can only be written in the same batch that accepts the request.</li>
-          <li><b>Step count</b>: ETA counts steps while you record a route or navigate, and each recorded walk teaches it your own walking pace and stride. Walking ETAs then use your pace instead of Google’s average walker.</li>
-          <li><b>Google sign-in</b> next to email/password, using Android’s Credential Manager and Firebase Auth.</li>
-          <li><b>Pick your route when leaving</b>: “I’m leaving” asks which route (the fastest one or a saved route), then opens turn-by-turn directions.</li>
-          <li><b>Saved places</b> (Home, Work) for “Leaving from”, and distances in miles and feet.</li>
+          <li><b>Friends</b>, the required “other users’ data” feature: find someone by their exact email (no suggestions, for privacy), send, accept or decline requests, and share a plan or route with the friends you pick. A live <b>Shared with me</b> page shows what friends shared, with a map for routes and “Save to my routes.” Shared items are copies with their own security rules, so friends never read your private plans.</li>
+          <li><b>Google Calendar:</b> after Google sign-in, your events appear on the Calendar (read-only). Tap one to open a new plan filled in with its name, times and location, then pick where you’re leaving from.</li>
+          <li><b>Step count:</b> steps while you record or navigate; each recorded walk teaches ETA your pace and stride, and walking ETAs use your pace instead of Google’s average walker.</li>
+          <li><b>Google sign-in</b> next to email/password, using Credential Manager and Firebase Auth.</li>
+          <li><b>Permissions asked in context:</b> a one-time “Before you start” screen explains and asks for location and Google Calendar; physical activity is asked only when you first record or navigate. Settings → Privacy &amp; permissions shows each one with its reason and a way to change it.</li>
+          <li><b>A real look:</b> the app now uses the cream, sage, mustard and sky palette and Alata/Blinker fonts from my slides, with line-art maps on the login screen.</li>
+          <li>Pick your route when leaving, saved places (Home, Work), and distances in miles and feet.</li>
         </ul>
         <h3>Demo</h3>
-        <p>Signed in with Google, added a plan from the Calendar, watched Today count down to leave time, tapped “I’m leaving” and followed turn-by-turn directions with a simulated walk, recorded a route, then switched accounts to show a friend request and a friend’s shared plans.</p>
-        <h3>Final XP</h3>
-        <p>110 proposed, 100 counted: GPS 25, step count 25, Routes API 20, DataStore settings 15, share 15, Google sign-in 10.</p>
+        <p>Signed in with Google, turned a Google Calendar event into a plan and shared it with a friend, watched Today count down to leave time, tapped “I’m leaving” and followed turn-by-turn directions with a simulated walk, showed my learned walking pace, and opened the friend’s account to see the shared plan arrive.</p>
       </div>
     </article>
 
@@ -234,7 +263,7 @@
         <h3>Live demo</h3>
         <p>Added a plan from the Calendar, showed it saved to Firestore, watched Today count down to leave time, started the route with a simulated walk (I can’t walk around the classroom, so the app moves my position along the real route), shared my ETA, and rotated the phone to show nothing is lost.</p>
         <h3>What’s left and the biggest blocker</h3>
-        <p>Next up: Friends (search, requests, shared plans), step-count walking pace, Google sign-in, a leave-now notification, and rotation testing. The biggest blocker is Friends: it’s the required “other users’ data” feature, and the friend-request security rules have to be built and tested first.</p>
+        <p>Next up: Friends (search, requests, shared plans), step-count walking pace, Google sign-in, and rotation testing. The biggest blocker is Friends: it’s the required “other users’ data” feature, and the friend-request security rules have to be built and tested first.</p>
         <p><a href="show-and-tell-2.html"><b>Full Show &amp; Tell 2 write-up →</b></a></p>
       </div>
     </article>
@@ -243,7 +272,7 @@
       <div class="post-head"><strong>Show &amp; Tell 1: design and data plan</strong><span>Week of Nov 9, 2026</span></div>
       <div class="post-body">
         <p>Presented low-fidelity wireframes of every screen, including login: Today, Edit plan, Follow a route, Record a route, Friends, Calendar and Settings.</p>
-        <p>Firestore plan: <code>users/{uid}</code> profiles, with <code>plans</code>, <code>friends</code> and <code>savedRoutes</code> under each user, plus a top-level <code>friendRequests</code> collection. Security rules: users write only their own data, friends can read only plans marked shared, and test mode is never used.</p>
+        <p>Firestore plan: <code>users/{uid}</code> profiles, with <code>plans</code>, <code>friends</code> and <code>savedRoutes</code> under each user, plus a top-level <code>friendRequests</code> collection. Security rules: users write only their own data, friends can read only what’s shared with them, and test mode is never used.</p>
         <p>Proposed 110 XP (100 counts): GPS, step count, Routes API, DataStore settings, share and Google sign-in. Milestones: core loop working by Show &amp; Tell 2, Friends next, feature freeze Dec 1.</p>
       </div>
     </article>
@@ -258,26 +287,34 @@
 
   <section id="screenshots">
     <p class="eyebrow">Screenshots</p>
-    <h2>The app</h2>
-    <p>Grayscale on purpose: the focus this semester is function first.</p>
-    <!-- Save emulator screenshots into docs/screenshots/ with these names; placeholders disappear once the files exist -->
+    <h2>The final app</h2>
+    <!-- Save emulator screenshots into docs/screenshots/ with these names. Main shots show a placeholder until the file exists;
+         extras (setup, calendar-2, edit-plan-2/-3, friends-2/-3, settings-2/-3) are simply hidden if you don't add them. -->
     <div class="shots">
       <figure><div class="shot"><img src="screenshots/login.png" alt="Login screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Login<span>Email/password or Google</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/setup.png" alt="Before you start screen" onerror="this.closest('figure').remove();"></div><figcaption>Before you start<span>Location and Google Calendar, explained</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/today.png" alt="Today screen with leave-by countdown" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Today<span>Countdown to when to leave</span></figcaption></figure>
-      <figure><div class="shot"><img src="screenshots/edit-plan.png" alt="Edit plan screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Edit plan<span>Destination, leaving from, times, route</span></figcaption></figure>
-      <figure><div class="shot"><img src="screenshots/navigation.png" alt="Turn-by-turn navigation" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Navigation<span>Turn-by-turn with live progress</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/calendar.png" alt="Calendar week view" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Calendar<span>Plans, Google Calendar and friends’ plans</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/calendar-2.png" alt="Shared plan dialog" onerror="this.closest('figure').remove();"></div><figcaption>Calendar<span>A friend’s shared plan: add, decline or keep</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/edit-plan.png" alt="Edit plan screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Edit plan<span>Name, destination, leaving from, times</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/edit-plan-2.png" alt="Edit plan route and preview" onerror="this.closest('figure').remove();"></div><figcaption>Edit plan<span>Travel mode, route and travel-time preview</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/edit-plan-3.png" alt="Edit plan share with friends" onerror="this.closest('figure').remove();"></div><figcaption>Edit plan<span>Share with the friends you pick</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/navigation.png" alt="Turn-by-turn navigation" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Navigation<span>Turn-by-turn with live progress and steps</span></figcaption></figure>
       <figure><div class="shot"><img src="screenshots/record-route.png" alt="Record a route screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Record a route<span>Walk it once, reuse it</span></figcaption></figure>
-      <figure><div class="shot"><img src="screenshots/calendar.png" alt="Calendar week view" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Calendar<span>Week and month views</span></figcaption></figure>
-      <figure><div class="shot"><img src="screenshots/routes.png" alt="Saved routes" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Routes<span>Saved and recorded routes</span></figcaption></figure>
-      <figure><div class="shot"><img src="screenshots/friends.png" alt="Friends screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Friends<span>Requests and friends’ shared plans</span></figcaption></figure>
-      <figure><div class="shot"><img src="screenshots/settings.png" alt="Settings screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Settings<span>Defaults and saved places</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/routes.png" alt="Saved routes" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Routes<span>Saved and recorded routes, share with friends</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/friends.png" alt="Friends page" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Friends<span>Add by exact email, requests, friends</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/friends-2.png" alt="Shared with me page" onerror="this.closest('figure').remove();"></div><figcaption>Friends<span>Shared with me: plans and routes</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/friends-3.png" alt="Shared route map" onerror="this.closest('figure').remove();"></div><figcaption>Friends<span>A friend’s shared route on a map</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/settings.png" alt="Settings screen" onerror="this.parentNode.classList.add('missing'); this.remove();"></div><figcaption>Settings<span>Travel defaults, walking pace, saved places</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/settings-2.png" alt="Privacy and permissions settings" onerror="this.closest('figure').remove();"></div><figcaption>Settings<span>Privacy &amp; permissions</span></figcaption></figure>
+      <figure><div class="shot"><img src="screenshots/settings-3.png" alt="More settings" onerror="this.closest('figure').remove();"></div><figcaption>Settings<span>More settings</span></figcaption></figure>
     </div>
   </section>
 
 </main>
 
 <footer>
-  <div class="wrap">ETA · CS 4720 Fall 2026 · Emma · Built with Kotlin, Jetpack Compose, Firebase and Google Maps Platform.</div>
+  <div class="wrap">ETA · Emma Mayo (dwb7hb)</div>
 </footer>
 
 </body>

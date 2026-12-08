@@ -1,9 +1,17 @@
-# ETA
+~~# ETA
 
-**Know exactly when to leave.** ETA tells you when to head out for your next plan, based on where you are, how you're getting there, and how long the trip really takes, and lets friends see the plans you choose to share.
-
-CS 4720 Fall 2026 final project · Emma (solo) · Kotlin, Jetpack Compose, Firebase, Google Maps Platform
+Emma Mayo (dwb7hb)
 Project page: https://mayoeh.github.io/ETA/
+
+ETA tells you when to head out for your next plan, based on where you are, how you're getting there, and how long the trip really takes, and lets friends see the plans you choose to share.
+
+## Install and try it
+
+- **APK:** https://github.com/mayoeh/ETA/releases/tag/v1.0. On the phone or emulator, allow installing from this source when asked. Android 8.0 (API 26) or newer.
+- **Sign in:** tap **Create account** with any email and password, or **Continue with Google**.
+- **Google Calendar** is read-only and optional. The app is unverified with Google, so you may see "Google hasn't verified this app": tap **Continue** (or **Advanced → Go to ETA**). If Google says access is blocked, your account isn't on the app's test-user list; everything else works without it. Use email: etausertestemail@gmail.com and password: #123@abc
+- **Try it without walking:** Settings → turn on *Simulate walk on the Route screen*, then open a plan's route and tap **Simulate walk (demo)**. On an emulator, Extended controls → Location → Routes → Play route also works.
+- **Security rules:** [`firestore.rules`](firestore.rules), as published in Firebase: [screenshot](docs/screenshots/firestore-rules.png).
 
 ## Features
 
@@ -12,7 +20,7 @@ Project page: https://mayoeh.github.io/ETA/
 | Login | Email/password sign in or create account (Firebase Auth), password reset, **Continue with Google** |
 | Before you start | Shown once after an account's first sign-in: explains and asks for location and Google Calendar access (physical activity is asked later, when you first record or navigate) |
 | Today | Today's plans from Firestore, a countdown to when you should leave (GPS + Routes API), **I'm leaving** → pick a route → turn-by-turn |
-| Calendar | Week view (blocks sized by start/end time) and month view; add or open plans; your **Google Calendar** events appear alongside (marked G), tap one to make it a plan |
+| Calendar | Week view (blocks sized by start/end time) and month view; add or open plans; your **Google Calendar** events appear alongside (marked G), tap one to make it a plan; plans friends share with you appear with their name: **Add to my plans**, **Decline**, or leave it |
 | Add from calendar | Your Google Calendar events for the next 2 weeks; tap one to open New plan filled in with its name, day, times and a search for its location, then finish the details (falls back to the phone's calendars if Google Calendar isn't connected) |
 | Edit plan | Name, category, destination (Places search or map pin), leaving from (my location, a saved place, or another place), start/end time, buffer, one-time date or repeat days with start/end dates, walk/bike/bus, route choice, share with the friends you pick, live travel-time preview, delete |
 | Route | Map of the route; navigation mode follows you with turn-by-turn directions, progress along the path, steps this trip, Share ETA, change route, save route |
@@ -39,15 +47,6 @@ Project page: https://mayoeh.github.io/ETA/
 | 3+ DataStore settings | 15 | Travel mode, buffer, use-my-pace, saved places, demo switch (`SettingsRepository`) |
 | Share into other apps | 15 | Share ETA from the Route screen (`shareText`) |
 | Google sign-in | 10 | Credential Manager + Firebase (`LoginViewModel.signInWithGoogle`) |
-
-## Setup
-
-1. **Firebase:** create a project and add an Android app with package **`edu.cs4720.eta`** (the app ID; the code's package is `edu.virginia.cs4720.eta`). Add your debug SHA-1 (`./gradlew signingReport`).
-2. **Authentication:** enable **Email/Password** and **Google**. After enabling Google, download a fresh `google-services.json` into `app/`.
-3. **Firestore:** create the database in production mode and publish `firestore.rules` (Firestore → Rules → Publish).
-4. **Google Cloud (same project):** attach billing, enable **Maps SDK for Android**, **Routes API**, **Places API (New)** and **Google Calendar API**, and create an API key restricted to the Android app and the first three. The Calendar API uses your Google sign-in (OAuth), not the key: under Google Auth Platform add the `calendar.readonly` scope, and add your Gmail as a test user while the app is in Testing.
-5. Copy `local.properties.example` into `local.properties` and set `MAPS_API_KEY`.
-6. Open in Android Studio, sync, and run. Build → Build APK(s) makes the APK.
 
 ## Data model
 
@@ -79,9 +78,4 @@ Security rules: you read and write only your own data; profiles can be opened on
 <!-- Course policy: use what you like, own what you submit, disclose it here. Edit this so it is accurate. -->
 I used Claude (Anthropic) throughout this project:
 
-- **Planning:** brainstorming app ideas, choosing XP features, the Show & Tell 1 plan (Firestore collections, security-rule plan, milestones).
-- **Design:** low-fidelity wireframes of every screen, slides, and this README and the project page.
-- **Code:** Claude wrote first drafts of most Kotlin files (screens, ViewModels, Firestore and Routes API code, step counting, Google sign-in) and the security rules, from my descriptions of what each feature should do.
-- **My part:** deciding features and how screens should behave, setting up Firebase and Google Cloud (API keys, SHA-1, rules), integrating and building in Android Studio, fixing build errors with Claude's help, testing on the emulator and my phone, and asking for changes when something didn't work the way I wanted.
-
-I've read and tested the code I'm submitting and can explain how it works.
+- **Code:** Claude wrote first drafts of the Routes API code, Google sign-in, and Google Calendar code which I then reviewed and implemented with the proper parameters for this assignment.

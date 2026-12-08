@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -38,6 +39,7 @@ data class Settings(
     // Privacy
     val stepsAsked: Boolean = false,    // physical-activity permission asked once automatically
     val calendarOn: Boolean = true,     // false after "Disconnect" in Settings: don't load Google Calendar
+    val declinedShares: Set<String> = emptySet(),   // shared plans you declined (hidden from your calendar)
 )
 
 /** Local user settings, persisted with DataStore (not in Firestore). */
@@ -53,6 +55,7 @@ class SettingsRepository(private val context: Context) {
         val WALKS = intPreferencesKey("walks_learned")
         val STEPS_ASKED = booleanPreferencesKey("steps_asked")
         val CALENDAR_ON = booleanPreferencesKey("calendar_on")
+        val DECLINED = stringSetPreferencesKey("declined_shares")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -67,6 +70,7 @@ class SettingsRepository(private val context: Context) {
             walksLearned = p[Keys.WALKS] ?: 0,
             stepsAsked = p[Keys.STEPS_ASKED] ?: false,
             calendarOn = p[Keys.CALENDAR_ON] ?: true,
+            declinedShares = p[Keys.DECLINED] ?: emptySet(),
         )
     }
 
@@ -76,6 +80,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUsePace(on: Boolean) = context.dataStore.edit { it[Keys.USE_PACE] = on }
     suspend fun markStepsAsked() = context.dataStore.edit { it[Keys.STEPS_ASKED] = true }
     suspend fun setCalendarOn(on: Boolean) = context.dataStore.edit { it[Keys.CALENDAR_ON] = on }
+    suspend fun declineShare(shareId: String) = context.dataStore.edit { it[Keys.DECLINED] = (it[Keys.DECLINED] ?: emptySet()) + shareId }
+    suspend fun undeclineShare(shareId: String) = context.dataStore.edit { it[Keys.DECLINED] = (it[Keys.DECLINED] ?: emptySet()) - shareId }
 
     /**
      * Learns from one recorded walk: pace = distance ÷ time, stride = distance ÷ steps.
